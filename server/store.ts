@@ -1,0 +1,719 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_MODEL_CONFIGS,
+  DEFAULT_PLANS,
+  DEFAULT_PLUGINS,
+  DEFAULT_SETTINGS,
+} from '../src/lib/defaults.ts';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  type AuditLog,
+  type ChatMessage,
+  type Conversation,
+  type DatasetBatchRecord,
+  type KnowledgeDoc,
+  type ModelConfig,
+  type ModelId,
+  type ModelVersionRecord,
+  type PlanId,
+  type PluginDefinition,
+  type ReviewItem,
+  type SubscriptionPlan,
+  type SystemSettings,
+  type ThemeMode,
+  type TrainingJobRecord,
+  type UsageRecord,
+  type UserAiConfigPublic,
+  type UserAiProviderMode,
+  type UserPluginState,
+  type UserProfile,
+  type UserStatus,
+} from '../src/types/oa.ts';
+
+const DATA_DIR = path.resolve('.oa_data');
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+const SECRET_FILE = path.join(DATA_DIR, 'secret');
+const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+
+export interface StoredProviderSecretConfig {
+  enabled: boolean;
+  apiKeyEnc?: string;
+  keyHint?: string;
+  model?: string;
+  endpoint?: string;
+}
+
+export interface StoredUserAiConfig {
+  activeProvider: UserAiProviderMode;
+  openai: StoredProviderSecretConfig;
+  anthropic: StoredProviderSecretConfig;
+  custom: StoredProviderSecretConfig;
+}
+
+export interface StoredUser extends UserProfile {
+  passwordHash: string;
+  aiConfig?: StoredUserAiConfig;
+}
+
+export interface StoredReview {
+  id: string;
+  ownerId: string;
+  displayName: string;
+  initials: string;
+  rating: number;
+  comment: string;
+  modelTag: ModelId;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DatabaseSchema {
+  users: Record<string, StoredUser>;
+  conversations: Record<string, Conversation>;
+  messages: Record<string, ChatMessage>;
+  usageRecords: Record<string, UsageRecord>;
+  plans: Record<string, SubscriptionPlan>;
+  plugins: Record<string, PluginDefinition>;
+  modelConfigs: Record<string, ModelConfig>;
+  settings: SystemSettings;
+  userPlugins: Record<string, UserPluginState>;
+  auditLogs: AuditLog[];
+  modelVersions: Record<string, ModelVersionRecord>;
+  datasetBatches: Record<string, DatasetBatchRecord>;
+  trainingJobs: Record<string, TrainingJobRecord>;
+  knowledgeDocs: Record<string, KnowledgeDoc>;
+  reviews: Record<string, StoredReview>;
+}
+
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  }
+}
+
+function loadSessionSecret(): string {
+  const fromEnv = process.env['OA_SESSION_SECRET']?.trim();
+  if (fromEnv && fromEnv.length >= 16) return fromEnv;
+  ensureDataDir();
+  if (fs.existsSync(SECRET_FILE)) {
+    const existing = fs.readFileSync(SECRET_FILE, 'utf8').trim();
+    if (existing.length >= 32) return existing;
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
+  return generated;
+}
+
+const SESSION_SECRET = loadSessionSecret();
+const KEY_CIPHER_KEY = crypto
+  .createHash('sha256')
+  .update(process.env['OA_ENCRYPTION_KEY']?.trim() || `${SESSION_SECRET}:oa-ai-keys`)
+  .digest();
+
+export function encryptApiKey(plain: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', KEY_CIPHER_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
+export function decryptApiKey(payload?: string): string {
+  if (!payload) return '';
+  const parts = payload.split('.');
+  if (parts.length !== 3) return '';
+  try {
+    const iv = Buffer.from(parts[0], 'base64url');
+    const tag = Buffer.from(parts[1], 'base64url');
+    const data = Buffer.from(parts[2], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', KEY_CIPHER_KEY, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+export function maskApiKey(plain: string): string {
+  const trimmed = plain.trim();
+  if (!trimmed) return '';
+  if (trimmed.length < 16) return `••••${trimmed.slice(-2)}`;
+  return `${trimmed.slice(0, 3)}...${trimmed.slice(-4)}`;
+}
+
+export function getUserPublicAiConfig(user: StoredUser): UserAiConfigPublic {
+  const cfg = user.aiConfig;
+  return {
+    activeProvider: cfg?.activeProvider ?? 'default',
+    openai: {
+      enabled: Boolean(cfg?.openai?.enabled),
+      hasKey: Boolean(cfg?.openai?.apiKeyEnc),
+      keyHint: cfg?.openai?.keyHint || '',
+      model: cfg?.openai?.model || 'gpt-4o-mini',
+    },
+    anthropic: {
+      enabled: Boolean(cfg?.anthropic?.enabled),
+      hasKey: Boolean(cfg?.anthropic?.apiKeyEnc),
+      keyHint: cfg?.anthropic?.keyHint || '',
+      model: cfg?.anthropic?.model || 'claude-sonnet-4-20250514',
+    },
+    custom: {
+      enabled: Boolean(cfg?.custom?.enabled),
+      hasKey: Boolean(cfg?.custom?.apiKeyEnc),
+      keyHint: cfg?.custom?.keyHint || '',
+      model: cfg?.custom?.model || '',
+      endpoint: cfg?.custom?.endpoint || '',
+    },
+  };
+}
+
+export interface ResolvedUserAiOverride {
+  provider: 'openai' | 'anthropic' | 'custom';
+  apiKey: string;
+  model?: string;
+  endpoint?: string;
+}
+
+export function resolveUserAiOverride(user: StoredUser): ResolvedUserAiOverride | null {
+  const cfg = user.aiConfig;
+  if (!cfg || cfg.activeProvider === 'default') return null;
+
+  if (cfg.activeProvider === 'openai' && cfg.openai?.enabled && cfg.openai?.apiKeyEnc) {
+    const apiKey = decryptApiKey(cfg.openai.apiKeyEnc);
+    if (!apiKey) return null;
+    return { provider: 'openai', apiKey, model: cfg.openai.model || 'gpt-4o-mini' };
+  }
+  if (cfg.activeProvider === 'anthropic' && cfg.anthropic?.enabled && cfg.anthropic?.apiKeyEnc) {
+    const apiKey = decryptApiKey(cfg.anthropic.apiKeyEnc);
+    if (!apiKey) return null;
+    return {
+      provider: 'anthropic',
+      apiKey,
+      model: cfg.anthropic.model || 'claude-sonnet-4-20250514',
+    };
+  }
+  if (cfg.activeProvider === 'custom' && cfg.custom?.enabled && cfg.custom?.endpoint) {
+    const apiKey = cfg.custom.apiKeyEnc ? decryptApiKey(cfg.custom.apiKeyEnc) : '';
+    return {
+      provider: 'custom',
+      apiKey,
+      model: cfg.custom.model || 'default-model',
+      endpoint: cfg.custom.endpoint,
+    };
+  }
+  return null;
+}
+
+export function getTodayDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function makeInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'OA';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function sanitizeUsername(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 36);
+  return cleaned.length >= 2 ? cleaned : `user_${crypto.randomBytes(3).toString('hex')}`;
+}
+
+export function newId(): string {
+  return crypto.randomBytes(12).toString('hex');
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
+  const expected = Buffer.from(keyHex, 'hex');
+  const derived = crypto.scryptSync(password, salt, expected.length);
+  if (expected.length !== derived.length) return false;
+  return crypto.timingSafeEqual(expected, derived);
+}
+
+export function signSessionToken(uid: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(
+    JSON.stringify({ uid, iat: now, exp: now + TOKEN_TTL_SECONDS }),
+    'utf8',
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifySessionToken(token: string): { uid: string } | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  const a = Buffer.from(sigB64);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      uid?: unknown;
+      exp?: unknown;
+    };
+    if (typeof parsed.uid !== 'string' || typeof parsed.exp !== 'number') return null;
+    if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    return { uid: parsed.uid };
+  } catch {
+    return null;
+  }
+}
+
+function defaultDatabase(): DatabaseSchema {
+  const plans: Record<string, SubscriptionPlan> = {};
+  for (const p of DEFAULT_PLANS) plans[p.id] = { ...p, updatedAt: new Date().toISOString() };
+
+  const plugins: Record<string, PluginDefinition> = {};
+  for (const pl of DEFAULT_PLUGINS) plugins[pl.id] = { ...pl, updatedAt: new Date().toISOString() };
+
+  const modelConfigs: Record<string, ModelConfig> = {};
+  for (const m of DEFAULT_MODEL_CONFIGS) {
+    modelConfigs[m.id] = { ...m, updatedAt: new Date().toISOString() };
+  }
+
+  return {
+    users: {},
+    conversations: {},
+    messages: {},
+    usageRecords: {},
+    plans,
+    plugins,
+    modelConfigs,
+    settings: { ...DEFAULT_SETTINGS, updatedAt: new Date().toISOString() },
+    userPlugins: {},
+    auditLogs: [],
+    modelVersions: {},
+    datasetBatches: {},
+    trainingJobs: {},
+    knowledgeDocs: {},
+    reviews: {},
+  };
+}
+
+let dbCache: DatabaseSchema | null = null;
+
+export function getDb(): DatabaseSchema {
+  if (dbCache) return dbCache;
+  ensureDataDir();
+  if (fs.existsSync(DB_FILE)) {
+    try {
+      const raw = fs.readFileSync(DB_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+      const base = defaultDatabase();
+      dbCache = {
+        ...base,
+        ...parsed,
+        plans: parsed.plans && Object.keys(parsed.plans).length ? parsed.plans : base.plans,
+        plugins:
+          parsed.plugins && Object.keys(parsed.plugins).length ? parsed.plugins : base.plugins,
+        modelConfigs:
+          parsed.modelConfigs && Object.keys(parsed.modelConfigs).length
+            ? parsed.modelConfigs
+            : base.modelConfigs,
+        settings: parsed.settings ?? base.settings,
+        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+        reviews: parsed.reviews && typeof parsed.reviews === 'object' ? parsed.reviews : {},
+      };
+      return dbCache;
+    } catch {
+      // Recover cleanly with defaults if DB file is corrupted
+    }
+  }
+  dbCache = defaultDatabase();
+  saveDb();
+  return dbCache;
+}
+
+export function saveDb(): void {
+  if (!dbCache) return;
+  ensureDataDir();
+  const tmpFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(dbCache, null, 2), { mode: 0o600 });
+  fs.renameSync(tmpFile, DB_FILE);
+}
+
+export function toPublicUser(user: StoredUser): UserProfile {
+  const { passwordHash: _ignoredPass, aiConfig: _ignoredAi, ...rest } = user;
+  const today = getTodayDateKey();
+  if (rest.dailyResetDate !== today) {
+    return { ...rest, dailyMessagesUsed: 0, dailyResetDate: today };
+  }
+  return rest;
+}
+
+export function toPublicReview(review: StoredReview, viewerUid?: string): ReviewItem {
+  return {
+    id: review.id,
+    displayName: review.displayName,
+    initials: review.initials,
+    rating: review.rating,
+    comment: review.comment,
+    modelTag: review.modelTag,
+    isOwner: Boolean(viewerUid && review.ownerId === viewerUid),
+    createdAt: review.createdAt,
+    updatedAt: review.updatedAt,
+  };
+}
+
+function getEnvAdminConfig(): { username: string; email: string; password: string } | null {
+  const password = process.env['OA_ADMIN_PASSWORD']?.trim() || '';
+  if (!password) return null;
+  const email = (process.env['OA_ADMIN_EMAIL']?.trim() || BOOTSTRAPPED_ADMIN_EMAIL).toLowerCase();
+  const username = sanitizeUsername(process.env['OA_ADMIN_USERNAME']?.trim() || 'admin');
+  return { username, email, password };
+}
+
+export function isAdminSetupRequired(): boolean {
+  if (getEnvAdminConfig()) return false;
+  const db = getDb();
+  return !Object.values(db.users).some((u) => u.role === 'admin');
+}
+
+export function bootstrapFirstAdmin(input: {
+  username: string;
+  email: string;
+  password: string;
+}): { token: string; user: UserProfile } | { error: string; status: number } {
+  if (!isAdminSetupRequired()) {
+    return { error: 'Administrator account is already configured. Please sign in instead.', status: 403 };
+  }
+  const db = getDb();
+  const cleanEmail = input.email.trim().toLowerCase();
+  const cleanUsername = sanitizeUsername(input.username.trim());
+  const displayName = input.username.trim().slice(0, 80) || cleanUsername;
+
+  if (!cleanEmail.includes('@') || cleanEmail.length < 5 || cleanEmail.length > 254) {
+    return { error: 'Please enter a valid admin email address.', status: 400 };
+  }
+  if (input.username.trim().length < 2) {
+    return { error: 'Admin username must be at least 2 characters long.', status: 400 };
+  }
+  if (input.password.length < 6) {
+    return { error: 'Admin password must be at least 6 characters long.', status: 400 };
+  }
+
+  for (const existing of Object.values(db.users)) {
+    if (existing.email.toLowerCase() === cleanEmail || existing.username.toLowerCase() === cleanUsername.toLowerCase()) {
+      // Promote existing account atomically during first-time setup if email+username are unused or owned by setup
+      return { error: 'That email or username is already registered. Use a unique admin email/username.', status: 409 };
+    }
+  }
+
+  const uid = newId();
+  const now = new Date().toISOString();
+  const stored: StoredUser = {
+    uid,
+    email: cleanEmail,
+    username: cleanUsername,
+    displayName,
+    bio: '',
+    avatarUrl: '',
+    initials: makeInitials(displayName),
+    plan: 'premium',
+    role: 'admin',
+    status: 'active',
+    theme: 'dark',
+    totalMessages: 0,
+    dailyMessagesUsed: 0,
+    dailyResetDate: getTodayDateKey(),
+    createdAt: now,
+    updatedAt: now,
+    passwordHash: hashPassword(input.password),
+  };
+
+  db.users[uid] = stored;
+  appendAuditLog(uid, 'admin_setup', 'user', uid, `Initial admin account created for ${cleanUsername}`);
+  saveDb();
+
+  return { token: signSessionToken(uid), user: toPublicUser(stored) };
+}
+
+export function timingSafeStringMatch(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function resetDailyIfNeeded(user: StoredUser): void {
+  const today = getTodayDateKey();
+  if (user.dailyResetDate !== today) {
+    user.dailyMessagesUsed = 0;
+    user.dailyResetDate = today;
+  }
+}
+
+export function appendAuditLog(
+  actorId: string,
+  action: string,
+  targetType: string,
+  targetId: string,
+  details: string,
+  severity: 'info' | 'warning' | 'error' = 'info',
+): void {
+  const db = getDb();
+  db.auditLogs.unshift({
+    id: newId(),
+    actorId,
+    action: action.slice(0, 100),
+    targetType: targetType.slice(0, 60),
+    targetId: targetId.slice(0, 128),
+    details: details.slice(0, 500),
+    severity,
+    createdAt: new Date().toISOString(),
+  });
+  if (db.auditLogs.length > 200) db.auditLogs.length = 200;
+}
+
+export function registerAccount(input: {
+  username: string;
+  email: string;
+  password: string;
+}): { token: string; user: UserProfile } | { error: string; status: number } {
+  const db = getDb();
+  const cleanEmail = input.email.trim().toLowerCase();
+  const cleanUsername = sanitizeUsername(input.username.trim());
+  const displayName = input.username.trim().slice(0, 80) || cleanUsername;
+
+  if (!cleanEmail.includes('@') || cleanEmail.length < 5 || cleanEmail.length > 254) {
+    return { error: 'Please enter a valid email address.', status: 400 };
+  }
+  if (input.username.trim().length < 2) {
+    return { error: 'Username must be at least 2 characters long.', status: 400 };
+  }
+  if (input.password.length < 6) {
+    return { error: 'Password must be at least 6 characters long.', status: 400 };
+  }
+
+  for (const existing of Object.values(db.users)) {
+    if (existing.email.toLowerCase() === cleanEmail) {
+      return {
+        error: 'An account with this email already exists. Please sign in instead.',
+        status: 409,
+      };
+    }
+    if (existing.username.toLowerCase() === cleanUsername.toLowerCase()) {
+      return {
+        error: 'That username is already taken. Please pick another username.',
+        status: 409,
+      };
+    }
+  }
+
+  const uid = newId();
+  const now = new Date().toISOString();
+  const isAdmin = cleanEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  const stored: StoredUser = {
+    uid,
+    email: cleanEmail,
+    username: cleanUsername,
+    displayName,
+    bio: '',
+    avatarUrl: '',
+    initials: makeInitials(displayName),
+    plan: isAdmin ? 'premium' : db.settings.defaultPlan || 'free',
+    role: isAdmin ? 'admin' : 'user',
+    status: 'active',
+    theme: 'dark',
+    totalMessages: 0,
+    dailyMessagesUsed: 0,
+    dailyResetDate: getTodayDateKey(),
+    createdAt: now,
+    updatedAt: now,
+    passwordHash: hashPassword(input.password),
+  };
+
+  db.users[uid] = stored;
+  appendAuditLog(uid, 'register', 'user', uid, `Account created for ${cleanUsername}`);
+  saveDb();
+
+  return { token: signSessionToken(uid), user: toPublicUser(stored) };
+}
+
+export function loginAccount(
+  identifier: string,
+  password: string,
+): { token: string; user: UserProfile } | { error: string; status: number } {
+  const db = getDb();
+  const cleanId = identifier.trim().toLowerCase();
+  if (!cleanId || !password) {
+    return { error: 'Please enter your username/email and password.', status: 400 };
+  }
+
+  // Env-configured admin credentials always take precedence when set
+  const envAdmin = getEnvAdminConfig();
+  if (
+    envAdmin &&
+    (cleanId === envAdmin.email || cleanId === envAdmin.username.toLowerCase()) &&
+    timingSafeStringMatch(password, envAdmin.password)
+  ) {
+    let adminUser = Object.values(db.users).find(
+      (u) =>
+        u.email.toLowerCase() === envAdmin.email ||
+        u.username.toLowerCase() === envAdmin.username.toLowerCase(),
+    );
+    const now = new Date().toISOString();
+    if (!adminUser) {
+      const uid = newId();
+      adminUser = {
+        uid,
+        email: envAdmin.email,
+        username: envAdmin.username,
+        displayName: envAdmin.username,
+        bio: '',
+        avatarUrl: '',
+        initials: makeInitials(envAdmin.username),
+        plan: 'premium',
+        role: 'admin',
+        status: 'active',
+        theme: 'dark',
+        totalMessages: 0,
+        dailyMessagesUsed: 0,
+        dailyResetDate: getTodayDateKey(),
+        createdAt: now,
+        updatedAt: now,
+        passwordHash: hashPassword(envAdmin.password),
+      };
+      db.users[uid] = adminUser;
+    } else {
+      adminUser.role = 'admin';
+      adminUser.plan = 'premium';
+      adminUser.status = 'active';
+      adminUser.updatedAt = now;
+    }
+    resetDailyIfNeeded(adminUser);
+    saveDb();
+    return { token: signSessionToken(adminUser.uid), user: toPublicUser(adminUser) };
+  }
+
+  const user = Object.values(db.users).find(
+    (u) => u.email.toLowerCase() === cleanId || u.username.toLowerCase() === cleanId,
+  );
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    return {
+      error: 'Incorrect username/email or password. If you are new, click Create Account first.',
+      status: 401,
+    };
+  }
+  if (user.status === 'banned') {
+    return { error: 'This account has been suspended by an administrator.', status: 403 };
+  }
+
+  resetDailyIfNeeded(user);
+  user.updatedAt = new Date().toISOString();
+  saveDb();
+
+  return { token: signSessionToken(user.uid), user: toPublicUser(user) };
+}
+
+export function getUserFromAuthHeader(authHeader?: string): StoredUser | null {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const verified = verifySessionToken(token);
+  if (!verified) return null;
+  const db = getDb();
+  const user = db.users[verified.uid];
+  if (!user || user.status === 'banned') return null;
+  return user;
+}
+
+export function resetDefaults(): void {
+  const db = getDb();
+  const now = new Date().toISOString();
+  for (const p of DEFAULT_PLANS) db.plans[p.id] = { ...p, updatedAt: now };
+  for (const m of DEFAULT_MODEL_CONFIGS) db.modelConfigs[m.id] = { ...m, updatedAt: now };
+  for (const pl of DEFAULT_PLUGINS) db.plugins[pl.id] = { ...pl, updatedAt: now };
+  db.settings = { ...DEFAULT_SETTINGS, updatedAt: now };
+  saveDb();
+}
+
+export function recordAssistantMessageStats(
+  uid: string,
+  convId: string,
+  model: ModelId,
+  content: string,
+  provider: string,
+  latencyMs: number,
+  tokenEstimate: number,
+): { message: ChatMessage; conversation: Conversation | null; user: UserProfile | null } {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const msgId = newId();
+  const msg: ChatMessage = {
+    id: msgId,
+    ownerId: uid,
+    conversationId: convId,
+    role: 'assistant',
+    content: content.slice(0, 60000),
+    model,
+    provider,
+    latencyMs,
+    tokenEstimate,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.messages[msgId] = msg;
+
+  const conv = db.conversations[convId] ?? null;
+  if (conv && conv.ownerId === uid) {
+    const convCount = Object.values(db.messages).filter((m) => m.conversationId === convId).length;
+    conv.messageCount = convCount;
+    conv.lastMessagePreview = content.slice(0, 120);
+    conv.model = model;
+    conv.updatedAt = now;
+  }
+
+  const user = db.users[uid] ?? null;
+  if (user) {
+    resetDailyIfNeeded(user);
+    user.totalMessages += 1;
+    user.dailyMessagesUsed += 1;
+    user.updatedAt = now;
+
+    const today = getTodayDateKey();
+    const usageId = `${uid}_${today}`;
+    const existing = db.usageRecords[usageId] ?? {
+      id: usageId,
+      ownerId: uid,
+      dateKey: today,
+      messagesCount: 0,
+      v1Count: 0,
+      v2Count: 0,
+      tokensEstimated: 0,
+      updatedAt: now,
+    };
+    existing.messagesCount += 1;
+    if (model === 'OA_AI_V1') existing.v1Count += 1;
+    else existing.v2Count += 1;
+    existing.tokensEstimated += tokenEstimate;
+    existing.updatedAt = now;
+    db.usageRecords[usageId] = existing;
+  }
+
+  saveDb();
+  return { message: msg, conversation: conv, user: user ? toPublicUser(user) : null };
+}
+
+export type { PlanId, ThemeMode, UserStatus };

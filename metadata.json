@@ -1,0 +1,6 @@
+{
+  "name": "OA AI",
+  "description": "One AI. Unlimited Possibilities. A full-stack AI assistant platform with OA AI V1 and OA AI V2, sandboxed live website previews, plugins, subscriptions, and admin controls.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

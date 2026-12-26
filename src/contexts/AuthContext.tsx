@@ -1,0 +1,240 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
+import { apiFetch, getAuthToken, setAuthToken } from '../lib/api.ts';
+import {
+  DEFAULT_MODEL_CONFIGS,
+  DEFAULT_PLANS,
+  DEFAULT_PLUGINS,
+  DEFAULT_SETTINGS,
+} from '../lib/defaults.ts';
+import type {
+  ModelConfig,
+  PluginDefinition,
+  SubscriptionPlan,
+  SystemSettings,
+  ThemeMode,
+  UserProfile,
+} from '../types/oa.ts';
+import { useTheme } from './ThemeContext.tsx';
+
+export function getTodayDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+interface AuthContextValue {
+  profile: UserProfile | null;
+  authReady: boolean;
+  isAdmin: boolean;
+  plans: SubscriptionPlan[];
+  modelConfigs: ModelConfig[];
+  plugins: PluginDefinition[];
+  settings: SystemSettings;
+  refreshProfile: () => Promise<void>;
+  refreshCatalog: () => Promise<void>;
+  signInWithPassword: (identifier: string, password: string) => Promise<void>;
+  registerAccount: (username: string, email: string, password: string) => Promise<void>;
+  completeAdminSetup: (username: string, email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  updateUserProfileData: (updates: {
+    displayName?: string;
+    username?: string;
+    bio?: string;
+    avatarUrl?: string;
+    theme?: ThemeMode;
+  }) => Promise<void>;
+  changeAccountPassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  deleteCurrentAccount: () => Promise<void>;
+  getIdToken: () => Promise<string | null>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const { setTheme } = useTheme();
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(DEFAULT_PLANS);
+  const [modelConfigs, setModelConfigs] = useState<ModelConfig[]>(DEFAULT_MODEL_CONFIGS);
+  const [plugins, setPlugins] = useState<PluginDefinition[]>(DEFAULT_PLUGINS);
+  const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SETTINGS);
+
+  const applyUser = useCallback(
+    (user: UserProfile | null) => {
+      setProfile(user);
+      setIsAdmin(user?.role === 'admin');
+      if (user?.theme === 'dark' || user?.theme === 'light') {
+        setTheme(user.theme);
+      }
+    },
+    [setTheme],
+  );
+
+  const refreshCatalog = useCallback(async () => {
+    try {
+      const data = await apiFetch<{
+        plans?: SubscriptionPlan[];
+        plugins?: PluginDefinition[];
+        modelConfigs?: ModelConfig[];
+        settings?: SystemSettings;
+      }>('/api/catalog');
+      if (Array.isArray(data.plans) && data.plans.length) setPlans(data.plans);
+      if (Array.isArray(data.plugins) && data.plugins.length) setPlugins(data.plugins);
+      if (Array.isArray(data.modelConfigs) && data.modelConfigs.length) {
+        setModelConfigs(data.modelConfigs);
+      }
+      if (data.settings) setSettings(data.settings);
+    } catch {
+      // Keep built-in defaults if offline
+    }
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    const token = getAuthToken();
+    if (!token) {
+      applyUser(null);
+      return;
+    }
+    try {
+      const data = await apiFetch<{ user: UserProfile }>('/api/auth/me');
+      applyUser(data.user);
+    } catch {
+      setAuthToken(null);
+      applyUser(null);
+    }
+  }, [applyUser]);
+
+  useEffect(() => {
+    const boot = async () => {
+      await Promise.all([refreshCatalog(), refreshProfile()]);
+      setAuthReady(true);
+    };
+    void boot();
+  }, [refreshCatalog, refreshProfile]);
+
+  const signInWithPassword = useCallback(
+    async (identifier: string, password: string) => {
+      const data = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: identifier.trim(), password }),
+      });
+      setAuthToken(data.token);
+      applyUser(data.user);
+      await refreshCatalog();
+    },
+    [applyUser, refreshCatalog],
+  );
+
+  const registerAccount = useCallback(
+    async (username: string, email: string, password: string) => {
+      const data = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: username.trim(),
+          email: email.trim(),
+          password,
+        }),
+      });
+      setAuthToken(data.token);
+      applyUser(data.user);
+      await refreshCatalog();
+    },
+    [applyUser, refreshCatalog],
+  );
+
+  const completeAdminSetup = useCallback(
+    async (username: string, email: string, password: string) => {
+      const data = await apiFetch<{ token: string; user: UserProfile }>('/api/admin/setup', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: username.trim(),
+          email: email.trim(),
+          password,
+        }),
+      });
+      setAuthToken(data.token);
+      applyUser(data.user);
+      await refreshCatalog();
+    },
+    [applyUser, refreshCatalog],
+  );
+
+  const logout = useCallback(async () => {
+    await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+    setAuthToken(null);
+    applyUser(null);
+  }, [applyUser]);
+
+  const updateUserProfileData = useCallback(
+    async (updates: {
+      displayName?: string;
+      username?: string;
+      bio?: string;
+      avatarUrl?: string;
+      theme?: ThemeMode;
+    }) => {
+      const data = await apiFetch<{ user: UserProfile }>('/api/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
+      });
+      applyUser(data.user);
+    },
+    [applyUser],
+  );
+
+  const changeAccountPassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+    },
+    [],
+  );
+
+  const deleteCurrentAccount = useCallback(async () => {
+    await apiFetch('/api/auth/account', { method: 'DELETE' });
+    setAuthToken(null);
+    applyUser(null);
+  }, [applyUser]);
+
+  const getIdToken = useCallback(async () => getAuthToken(), []);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        profile,
+        authReady,
+        isAdmin,
+        plans,
+        modelConfigs,
+        plugins,
+        settings,
+        refreshProfile,
+        refreshCatalog,
+        signInWithPassword,
+        registerAccount,
+        completeAdminSetup,
+        logout,
+        updateUserProfileData,
+        changeAccountPassword,
+        deleteCurrentAccount,
+        getIdToken,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

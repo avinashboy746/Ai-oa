@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OA AI — Offline</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #07090F;
+        color: #F1F5F9;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        padding: 24px;
+      }
+      .card {
+        max-width: 420px;
+        width: 100%;
+        padding: 32px;
+        border-radius: 16px;
+        background: #0F131E;
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        text-align: center;
+      }
+      h1 { font-size: 22px; margin: 0 0 8px; }
+      p { font-size: 14px; color: #94A3B8; line-height: 1.6; margin: 0 0 24px; }
+      button {
+        background: linear-gradient(135deg, #2563EB, #7C3AED);
+        color: #fff;
+        border: none;
+        padding: 12px 24px;
+        border-radius: 10px;
+        font-weight: 600;
+        font-size: 14px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>You are offline</h1>
+      <p>OA AI could not reach the network. Reconnect to resume chatting with OA AI V1 and OA AI V2. Previously cached pages remain available.</p>
+      <button onclick="window.location.reload()">Try Again</button>
+    </main>
+  </body>
+</html>

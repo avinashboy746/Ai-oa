@@ -1,5 +1,6 @@
 import { ArrowRight, Check, Lock } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { MediaVaultSection } from '../components/MediaVaultSection.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
 import { apiFetch } from '../lib/api.ts';
@@ -97,6 +98,9 @@ export function ToolsPage() {
         />
         {jsonError && <p className="text-xs text-red-500">{jsonError}</p>}
       </div>
+
+      {/* Private Media & Document Manager */}
+      <MediaVaultSection />
     </div>
   );
 }

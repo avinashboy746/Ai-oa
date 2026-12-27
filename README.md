@@ -1,49 +1,109 @@
-# OA AI
+# OA AI — Ultimate Edition
 
-**One AI. Unlimited Possibilities.**
+**Premium Black & Gold AI Workspace** featuring PBKDF2-SHA256 authentication with `HttpOnly` cookie sessions, an independent zero-API-key local engine (English, Hindi & Hinglish), encrypted optional provider keys, voice input & speech playback, media vault uploads, YouTube embed previews, and a production **Cloudflare Workers + D1 + R2** deployment package.
 
-OA AI is a full-stack AI SaaS platform featuring:
-- **OA AI V1** (fast everyday intelligence, Minecraft, Discord, general help)
-- **OA AI V2** (advanced reasoning, full-stack coding, debugging, website building)
-- **Sandboxed Live Website Preview** (`<iframe sandbox="allow-scripts">` with Desktop, Tablet, and Mobile viewports, refresh, copy, and HTML export)
-- **Multi-Provider AI Backend** (Google Gemini Interactions API, OpenAI API, Anthropic API, and custom OpenAI-compatible endpoints with automatic fallback)
-- **Authentication & Profiles** (Google Sign-In, Email/Password with reset & verification, Discord OAuth2 linking, custom avatar or initials fallback, usage stats)
-- **Tools & Plugin Center** (10 administrator-approved tools + built-in local JSON Formatter)
-- **Free & Premium Subscriptions** (admin-controlled daily limits, V2 gating, transparent upgrade flow)
-- **Admin Dashboard** (provider status, model routing, user ban/unban, plan limits, plugin approval, maintenance mode, announcements, and audit logs)
-- **Installable PWA** (valid manifest, service worker, offline fallback, PNG icons, and in-app install prompt)
+## Project Structure
 
-## Environment Variables
+```text
+├── src/                        # React 19 + TypeScript + Tailwind CSS frontend
+│   ├── components/             # OALogo, SiteShell, MarkdownMessage (+ YouTube cards), MediaVaultSection, ApiConfigModal, ModelBenchmarkTab, VoiceInputButton
+│   ├── contexts/               # AuthContext (HttpOnly cookie session check), ThemeContext (Dark/Light)
+│   ├── lib/api.ts              # Fetch client (credentials: 'include', no localStorage tokens)
+│   └── pages/                  # HomePage, AuthPages (Login, Register, Forgot/Reset), ChatPage, ToolsAndPluginsPages, SettingsPage, AdminPage
+├── server.ts                   # Live preview & self-hosted Node/Express runtime (port 3000)
+├── server/
+│   ├── store.ts                # PBKDF2-SHA256 password hashing, revocable sessions, single-use reset tokens, AES-256-GCM API key storage
+│   ├── localEngine.ts          # Independent zero-API-key engine + replaceable ModelInferenceAdapter interface
+│   ├── aiAdapters.ts           # Streaming multi-provider adapter with local engine fallback
+│   └── security.ts             # Rate limiter, security headers, SSRF URL validator
+├── cloudflare/                 # Production Cloudflare Workers + D1 + R2 backend
+│   ├── wrangler.jsonc          # D1 database & R2 bucket bindings
+│   ├── migrations/
+│   │   ├── 0001_initial.sql    # 10M+ message ready D1 schema (composite indexes, cursor pagination, FTS5 search)
+│   │   └── 0002_seed.sql       # Plans, model configs, settings, and knowledge FAQ seeds (no hardcoded passwords)
+│   └── src/
+│       ├── index.ts            # Workers HTTP API (CORS, cookies, auth, chat, FTS5 search, R2 media, admin)
+│       ├── crypto.ts           # Web Crypto PBKDF2-SHA256, SHA-256, AES-256-GCM
+│       └── localEngine.ts      # Workers-compatible zero-API-key engine
+└── .env.example                # Environment variable template (never commit real secrets)
+```
 
-Configure these strictly in your server environment (or AI Studio **Settings > Secrets** / **Vercel Environment Variables**). Never commit real keys to GitHub.
+## Local Development (AI Studio / Node.js)
 
-| Variable | Purpose |
-| --- | --- |
-| `GEMINI_API_KEY` | Server-side Google Gemini API key (automatically injected in AI Studio). |
-| `APP_URL` | Hosted base URL used to build OAuth redirect URIs (automatically injected in AI Studio). |
-| `OPENAI_API_KEY` | Optional OpenAI API key for OpenAI provider adapter or fallback. |
-| `ANTHROPIC_API_KEY` | Optional Anthropic API key for Claude adapter. |
-| `CUSTOM_AI_ENDPOINT` | Optional HTTPS OpenAI-compatible endpoint URL (private/loopback IPs are blocked). |
-| `CUSTOM_AI_API_KEY` | Optional API key for the custom endpoint. |
-| `DISCORD_CLIENT_ID` | Discord OAuth2 application client ID. |
-| `DISCORD_CLIENT_SECRET` | Discord OAuth2 application client secret. |
-| `STRIPE_SECRET_KEY` | Optional future billing integration key. |
-| `STRIPE_WEBHOOK_SECRET` | Optional future billing webhook verification secret. |
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Copy `.env.example` to `.env` and fill in your secrets (`OA_ENCRYPTION_KEY`, `OA_SESSION_SECRET`, optional AI provider keys).
+3. Start the server on port `3000`:
+   ```bash
+   npm run dev
+   ```
+4. Local preview stores accounts and chats in `.oa_data/db.json` (gitignored) and uploaded files in `.oa_data/uploads/`.
 
-## GitHub → Vercel Deployment
+## Production Deployment (Cloudflare Pages + Workers + D1 + R2)
 
-1. Push the repository to GitHub (`.env` and secrets are excluded by `.gitignore`).
-2. Import the repository into Vercel.
-3. Configure the environment variables listed above inside **Vercel Project Settings → Environment Variables**.
-4. For the database:
-   - Default runtime uses **Firebase Firestore** configured via `firebase-applet-config.json` and hardened `firestore.rules`.
-   - Deploy rules with `firebase deploy --only firestore:rules`.
-5. Register your production Discord OAuth2 redirect URL (`https://<your-domain>/auth/callback`) inside the Discord Developer Portal.
-6. Set your build command to `npm run build` and deploy.
+### 1. Create D1 Database & R2 Bucket
 
-## Security Notes
+```bash
+cd cloudflare
+npm install
+npx wrangler login
+npx wrangler d1 create oa-ai-db
+npx wrangler r2 bucket create oa-ai-media
+```
 
-- All AI API keys and OAuth client secrets live exclusively in server-side environment variables.
-- Untrusted generated HTML/CSS/JS runs inside an isolated `sandbox="allow-scripts"` iframe without `allow-same-origin`.
-- Sliding-window rate limiting, 2 MB JSON request caps, strict Origin checks on cookie mutations, and SSRF host validation are enabled on the backend.
-- Firestore security rules isolate user PII, prevent privilege escalation (`role`, `plan`, `status`), enforce parent ownership on messages, and require `request.time` timestamp validation. Review and customize rules before scaling broadly.
+Copy the returned `database_id` into `cloudflare/wrangler.jsonc`.
+
+### 2. Apply Migrations & Seed Data
+
+```bash
+# Local testing with Wrangler
+npm run db:migrate:local
+npm run db:seed:local
+
+# Production D1 database
+npm run db:migrate:remote
+npm run db:seed:remote
+```
+
+### 3. Configure Secrets & CORS Origins
+
+```bash
+# Strong random master key for encrypting optional user API keys in D1
+npx wrangler secret put OA_ENCRYPTION_KEY
+
+# Optional: Resend API key for sending password reset tokens by email
+npx wrangler secret put RESEND_API_KEY
+```
+
+Update `ALLOWED_ORIGINS` in `cloudflare/wrangler.jsonc` to your exact Cloudflare Pages / custom domain URL (comma-separated, e.g. `https://oa-ai.pages.dev,https://app.yourdomain.com`).
+
+> **Cookie & Domain Note:** For the best browser compatibility with `HttpOnly; Secure; SameSite=Lax` cookies, route both frontend and API under the same parent domain (e.g. `app.yourdomain.com` for Pages and `app.yourdomain.com/api/*` via Worker Routes). If hosting frontend and Worker on different origins, set `COOKIE_SAMESITE` to `"None"` and ensure `ALLOWED_ORIGINS` contains the exact frontend origin (never `*` with credentials).
+
+### 4. Deploy Worker & Promote Your First Admin
+
+```bash
+# Deploy Workers API
+npm run deploy
+
+# After registering your own account through /register, promote it to admin in D1:
+npx wrangler d1 execute oa-ai-db --remote \
+  --command "UPDATE users SET role='admin', plan='premium' WHERE email='you@yourdomain.com';"
+```
+
+### 5. Deploy React Frontend to Cloudflare Pages
+
+1. From the repo root, build with `npm run build` (outputs to `dist/`).
+2. Connect the GitHub repository to **Cloudflare Pages**:
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+3. Add a Worker Route mapping `yourdomain.com/api/*` to `oa-ai-worker`.
+
+## Security Highlights
+
+- **No Plain-Text Passwords:** All passwords are hashed with **PBKDF2-SHA256** (100,000 iterations + per-user random salt).
+- **HttpOnly Cookie Sessions:** No auth tokens are stored in `localStorage`; sessions are revocable server-side and validated on every protected route.
+- **Private User Data:** Every conversation, message, search query, and media file is scoped by authenticated `owner_id`.
+- **Single-Use Password Resets:** Tokens are hashed with SHA-256, expire in 30 minutes, never leak in API responses, and revoke all existing sessions on reset.
+- **R2 Binary Isolation:** Images, videos, and documents are validated by MIME type and size, served with `X-Content-Type-Options: nosniff`, and stored outside D1.

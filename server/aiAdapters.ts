@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import type { ModelId, ProviderId, ProviderStatus, ThinkingLevel } from '../src/types/oa.ts';
+import { defaultLocalEngine } from './localEngine.ts';
 import { validateSafeExternalEndpoint } from './security.ts';
 
 export interface ChatTurnInput {
@@ -752,7 +753,22 @@ export async function streamOAResponse(options: StreamRequestOptions): Promise<S
     }
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('No configured AI provider was able to respond.');
+  // Final independent zero-API fallback (clearly labeled as the local helper engine)
+  try {
+    const lastUser = [...options.messages].reverse().find((m) => m.role === 'user')?.content || '';
+    const localResult = await defaultLocalEngine.generate(lastUser, options.messages.slice(0, -1));
+    const firstTokenMs = Date.now() - startTime;
+    options.onDelta(localResult.text);
+    return {
+      provider: 'custom',
+      modelUsed: localResult.modelUsed,
+      totalChars: localResult.text.length,
+      latencyMs: Date.now() - startTime,
+      firstTokenMs,
+    };
+  } catch {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('No configured AI provider was able to respond.');
+  }
 }

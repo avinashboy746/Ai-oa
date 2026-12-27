@@ -24,14 +24,14 @@ export function SiteShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#07090F] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#FAF8F2] dark:bg-[#060608] text-stone-900 dark:text-[#F5F1E6]">
       {settings.announcementActive && settings.announcementText && (
-        <div className="bg-blue-600 text-white px-4 py-2 text-center text-xs font-medium">
+        <div className="oa-gradient-bg px-4 py-2 text-center text-xs font-semibold">
           {settings.announcementText}
         </div>
       )}
 
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 oa-glass">
+      <header className="sticky top-0 z-40 border-b border-amber-900/10 dark:border-[#D4AF37]/15 oa-glass">
         <div className="mx-auto max-w-6xl px-6 h-16 flex items-center justify-between gap-8">
           <a
             href="/"
@@ -39,12 +39,12 @@ export function SiteShell({ children }: { children: ReactNode }) {
               e.preventDefault();
               handleNav('/');
             }}
-            className="whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
+            className="whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-lg"
           >
             <OALogo size={28} />
           </a>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-stone-600 dark:text-stone-300">
             {navLinks.map((link) => {
               const active = path === link.href;
               return (
@@ -55,8 +55,8 @@ export function SiteShell({ children }: { children: ReactNode }) {
                     e.preventDefault();
                     handleNav(link.href);
                   }}
-                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
-                    active ? 'text-blue-600 dark:text-cyan-400 font-semibold' : ''
+                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#B8860B] dark:hover:text-[#F5D061] ${
+                    active ? 'text-[#B8860B] dark:text-[#F5D061] font-semibold' : ''
                   }`}
                 >
                   {link.label}
@@ -69,7 +69,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => handleNav(profile ? '/chat' : '/login')}
-              className="hidden sm:inline-flex items-center justify-center rounded-lg oa-gradient-bg px-4 py-2 text-sm font-semibold text-white hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex items-center justify-center rounded-lg oa-gradient-bg px-4 py-2 text-sm font-semibold hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
             >
               {profile ? 'Open Chat' : 'Sign In'}
             </button>
@@ -141,7 +141,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
 
       <main className="flex-1">{children}</main>
 
-      <footer className="border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#07090F]">
+      <footer className="border-t border-amber-900/10 dark:border-[#D4AF37]/15 bg-[#F4F0E6] dark:bg-[#060608]">
         <div className="mx-auto max-w-6xl px-6 py-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
           <div className="space-y-2">
             <OALogo size={24} />

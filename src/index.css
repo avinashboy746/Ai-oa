@@ -24,28 +24,58 @@
 
   body {
     overflow-x: hidden;
+    background-color: #FAF8F2;
+    color: #14120E;
+  }
+
+  .dark body {
+    background-color: #060608;
+    color: #F5F1E6;
+  }
+
+  ::selection {
+    background-color: rgba(212, 175, 55, 0.35);
+    color: inherit;
   }
 }
 
 .oa-glass {
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(250, 248, 242, 0.84);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
 }
 
 .dark .oa-glass {
-  background: rgba(15, 19, 30, 0.72);
+  background: rgba(9, 9, 12, 0.82);
 }
 
 .oa-gradient-text {
-  background: linear-gradient(120deg, #2563EB 0%, #7C3AED 50%, #06B6D4 100%);
+  background: linear-gradient(120deg, #B8860B 0%, #D4AF37 45%, #F5D061 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .oa-gradient-bg {
-  background: linear-gradient(125deg, #2563EB 0%, #6D28D9 58%, #0891B2 100%);
+  background: linear-gradient(125deg, #B8860B 0%, #D4AF37 55%, #EAB308 100%);
+  color: #0A0907;
+}
+
+.oa-gradient-bg.text-white {
+  color: #0A0907;
+}
+
+.dark .oa-gradient-bg {
+  background: linear-gradient(125deg, #C89B2B 0%, #E5BE4E 55%, #F5D061 100%);
+  color: #070709;
+}
+
+.dark .oa-gradient-bg.text-white {
+  color: #070709;
+}
+
+.oa-gold-ring {
+  box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.28), 0 18px 45px -24px rgba(212, 175, 55, 0.32);
 }
 
 .tabular-nums {
@@ -53,8 +83,8 @@
 }
 
 .prose-oa pre {
-  background: #0B1120;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: #0B0B0F;
+  border: 1px solid rgba(212, 175, 55, 0.22);
   border-radius: 12px;
   padding: 0;
   overflow: hidden;
@@ -74,13 +104,13 @@
   padding: 0.12rem 0.4rem;
   border-radius: 6px;
   font-size: 0.85em;
-  background: rgba(37, 99, 235, 0.12);
-  color: #2563EB;
+  background: rgba(184, 134, 11, 0.12);
+  color: #9A6E04;
 }
 
 .dark .prose-oa code:not(pre code) {
-  background: rgba(56, 189, 248, 0.14);
-  color: #7DD3FC;
+  background: rgba(212, 175, 55, 0.14);
+  color: #F5D061;
 }
 
 .prose-oa p {
@@ -120,22 +150,22 @@
 }
 
 .prose-oa th, .prose-oa td {
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  border: 1px solid rgba(212, 175, 55, 0.22);
   padding: 0.5rem 0.75rem;
   text-align: left;
 }
 
 .prose-oa th {
-  background: rgba(148, 163, 184, 0.12);
+  background: rgba(212, 175, 55, 0.1);
   font-weight: 600;
 }
 
 .prose-oa blockquote {
   margin: 0.75rem 0;
   padding: 0.5rem 1rem;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 10px;
-  background: rgba(148, 163, 184, 0.06);
+  border-left: 3px solid #D4AF37;
+  border-radius: 0 10px 10px 0;
+  background: rgba(212, 175, 55, 0.06);
 }
 
 @media (prefers-reduced-motion: reduce) {

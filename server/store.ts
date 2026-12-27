@@ -69,6 +69,33 @@ export interface StoredReview {
   updatedAt: string;
 }
 
+export interface StoredSession {
+  tokenHash: string;
+  uid: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface StoredPasswordReset {
+  tokenHash: string;
+  uid: string;
+  createdAt: string;
+  expiresAt: string;
+  used: boolean;
+}
+
+export interface StoredMediaFile {
+  id: string;
+  ownerId: string;
+  conversationId?: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  storageKey: string;
+  kind: 'image' | 'video' | 'document';
+  createdAt: string;
+}
+
 export interface DatabaseSchema {
   users: Record<string, StoredUser>;
   conversations: Record<string, Conversation>;
@@ -85,6 +112,9 @@ export interface DatabaseSchema {
   trainingJobs: Record<string, TrainingJobRecord>;
   knowledgeDocs: Record<string, KnowledgeDoc>;
   reviews: Record<string, StoredReview>;
+  sessions: Record<string, StoredSession>;
+  passwordResets: Record<string, StoredPasswordReset>;
+  mediaFiles: Record<string, StoredMediaFile>;
 }
 
 function ensureDataDir(): void {
@@ -226,13 +256,43 @@ export function newId(): string {
   return crypto.randomBytes(12).toString('hex');
 }
 
+const PBKDF2_ITERATIONS = 100000;
+const SESSION_COOKIE_TTL_MS = 1000 * 60 * 60 * 24 * 30;
+const RESET_TOKEN_TTL_MS = 1000 * 60 * 30;
+
+export function hashOpaqueToken(raw: string): string {
+  return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+export function isValidEmail(raw: string): boolean {
+  const email = raw.trim().toLowerCase();
+  if (email.length < 5 || email.length > 254) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+}
+
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+  const derived = crypto
+    .pbkdf2Sync(password, salt, PBKDF2_ITERATIONS, 32, 'sha256')
+    .toString('hex');
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${salt}$${derived}`;
 }
 
 export function verifyPassword(password: string, storedHash: string): boolean {
+  if (!storedHash) return false;
+  if (storedHash.startsWith('pbkdf2$')) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 4) return false;
+    const iterations = Number(parts[1]);
+    const salt = parts[2];
+    const keyHex = parts[3];
+    if (!Number.isFinite(iterations) || iterations < 10000 || !salt || !keyHex) return false;
+    const expected = Buffer.from(keyHex, 'hex');
+    const derived = crypto.pbkdf2Sync(password, salt, iterations, expected.length, 'sha256');
+    if (expected.length !== derived.length) return false;
+    return crypto.timingSafeEqual(expected, derived);
+  }
+  // Legacy scrypt format fallback (auto-upgraded to PBKDF2 on login)
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
@@ -241,6 +301,116 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   const derived = crypto.scryptSync(password, salt, expected.length);
   if (expected.length !== derived.length) return false;
   return crypto.timingSafeEqual(expected, derived);
+}
+
+export function createSession(uid: string): string {
+  const db = getDb();
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = hashOpaqueToken(rawToken);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_COOKIE_TTL_MS);
+  db.sessions[tokenHash] = {
+    tokenHash,
+    uid,
+    createdAt: now.toISOString(),
+    expiresAt: expiresAt.toISOString(),
+  };
+  // Prune expired sessions lazily
+  const nowIso = now.toISOString();
+  for (const [key, sess] of Object.entries(db.sessions)) {
+    if (sess.expiresAt <= nowIso) delete db.sessions[key];
+  }
+  saveDb();
+  return rawToken;
+}
+
+export function getUserFromSessionToken(rawToken?: string): StoredUser | null {
+  if (!rawToken || typeof rawToken !== 'string' || rawToken.length < 20) return null;
+  const db = getDb();
+  const tokenHash = hashOpaqueToken(rawToken.trim());
+  const sess = db.sessions[tokenHash];
+  if (!sess) return null;
+  if (Date.parse(sess.expiresAt) <= Date.now()) {
+    delete db.sessions[tokenHash];
+    saveDb();
+    return null;
+  }
+  const user = db.users[sess.uid];
+  if (!user || user.status === 'banned') return null;
+  return user;
+}
+
+export function revokeSession(rawToken?: string): void {
+  if (!rawToken) return;
+  const db = getDb();
+  const tokenHash = hashOpaqueToken(rawToken.trim());
+  if (db.sessions[tokenHash]) {
+    delete db.sessions[tokenHash];
+    saveDb();
+  }
+}
+
+export function revokeAllUserSessions(uid: string): void {
+  const db = getDb();
+  let changed = false;
+  for (const [key, sess] of Object.entries(db.sessions)) {
+    if (sess.uid === uid) {
+      delete db.sessions[key];
+      changed = true;
+    }
+  }
+  if (changed) saveDb();
+}
+
+export function createPasswordResetToken(email: string): { token: string; user: StoredUser } | null {
+  const db = getDb();
+  const cleanEmail = email.trim().toLowerCase();
+  const user = Object.values(db.users).find((u) => u.email.toLowerCase() === cleanEmail);
+  if (!user || user.status === 'banned') return null;
+
+  // Invalidate prior unused tokens for this user
+  for (const rec of Object.values(db.passwordResets)) {
+    if (rec.uid === user.uid && !rec.used) rec.used = true;
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = hashOpaqueToken(rawToken);
+  const now = new Date();
+  db.passwordResets[tokenHash] = {
+    tokenHash,
+    uid: user.uid,
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + RESET_TOKEN_TTL_MS).toISOString(),
+    used: false,
+  };
+  saveDb();
+  return { token: rawToken, user };
+}
+
+export function consumePasswordResetToken(
+  rawToken: string,
+  newPassword: string,
+): { ok: true; user: StoredUser } | { ok: false; error: string } {
+  const db = getDb();
+  if (!rawToken || rawToken.length < 20) {
+    return { ok: false, error: 'Invalid or expired password reset link.' };
+  }
+  const tokenHash = hashOpaqueToken(rawToken.trim());
+  const rec = db.passwordResets[tokenHash];
+  if (!rec || rec.used || Date.parse(rec.expiresAt) <= Date.now()) {
+    return { ok: false, error: 'This password reset link is invalid or has expired.' };
+  }
+  const user = db.users[rec.uid];
+  if (!user || user.status === 'banned') {
+    return { ok: false, error: 'Account unavailable.' };
+  }
+  rec.used = true;
+  user.passwordHash = hashPassword(newPassword);
+  user.updatedAt = new Date().toISOString();
+  revokeAllUserSessions(user.uid);
+  appendAuditLog(user.uid, 'password_reset', 'user', user.uid, 'Password reset via secure token');
+  saveDb();
+  return { ok: true, user };
 }
 
 export function signSessionToken(uid: string): string {
@@ -309,6 +479,9 @@ function defaultDatabase(): DatabaseSchema {
     trainingJobs: {},
     knowledgeDocs: {},
     reviews: {},
+    sessions: {},
+    passwordResets: {},
+    mediaFiles: {},
   };
 }
 
@@ -335,6 +508,13 @@ export function getDb(): DatabaseSchema {
         settings: parsed.settings ?? base.settings,
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
         reviews: parsed.reviews && typeof parsed.reviews === 'object' ? parsed.reviews : {},
+        sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+        passwordResets:
+          parsed.passwordResets && typeof parsed.passwordResets === 'object'
+            ? parsed.passwordResets
+            : {},
+        mediaFiles:
+          parsed.mediaFiles && typeof parsed.mediaFiles === 'object' ? parsed.mediaFiles : {},
       };
       return dbCache;
     } catch {
@@ -621,6 +801,10 @@ export function loginAccount(
     return { error: 'This account has been suspended by an administrator.', status: 403 };
   }
 
+  // Seamlessly upgrade legacy scrypt hashes to PBKDF2-SHA256 on successful sign-in
+  if (!user.passwordHash.startsWith('pbkdf2$')) {
+    user.passwordHash = hashPassword(password);
+  }
   resetDailyIfNeeded(user);
   user.updatedAt = new Date().toISOString();
   saveDb();

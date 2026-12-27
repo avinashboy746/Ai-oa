@@ -49,6 +49,8 @@ interface AuthContextValue {
     theme?: ThemeMode;
   }) => Promise<void>;
   changeAccountPassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<string>;
+  resetPasswordWithToken: (token: string, newPassword: string) => Promise<string>;
   deleteCurrentAccount: () => Promise<void>;
   getIdToken: () => Promise<string | null>;
 }
@@ -96,14 +98,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    const token = getAuthToken();
-    if (!token) {
-      applyUser(null);
-      return;
-    }
     try {
-      const data = await apiFetch<{ user: UserProfile }>('/api/auth/me');
-      applyUser(data.user);
+      const data = await apiFetch<{ authenticated?: boolean; user: UserProfile }>(
+        '/api/auth/session',
+      );
+      if (data.user) {
+        applyUser(data.user);
+      } else {
+        setAuthToken(null);
+        applyUser(null);
+      }
     } catch {
       setAuthToken(null);
       applyUser(null);
@@ -198,6 +202,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const res = await apiFetch<{ ok: boolean; message: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim() }),
+    });
+    return res.message;
+  }, []);
+
+  const resetPasswordWithToken = useCallback(async (token: string, newPassword: string) => {
+    const res = await apiFetch<{ ok: boolean; message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token: token.trim(), newPassword }),
+    });
+    setAuthToken(null);
+    applyUser(null);
+    return res.message;
+  }, [applyUser]);
+
   const deleteCurrentAccount = useCallback(async () => {
     await apiFetch('/api/auth/account', { method: 'DELETE' });
     setAuthToken(null);
@@ -224,6 +246,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         logout,
         updateUserProfileData,
         changeAccountPassword,
+        requestPasswordReset,
+        resetPasswordWithToken,
         deleteCurrentAccount,
         getIdToken,
       }}

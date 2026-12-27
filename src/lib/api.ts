@@ -1,41 +1,39 @@
-const TOKEN_STORAGE_KEY = 'oa_auth_token';
+// Session token is held strictly in JS memory as an optional fallback header;
+// Primary authentication uses the server-verified HttpOnly, Secure, SameSite session cookie.
+let inMemoryToken: string | null = null;
+
+// Clean up any legacy localStorage token left from older builds
+try {
+  window.localStorage.removeItem('oa_auth_token');
+} catch {
+  // Ignore storage restrictions
+}
 
 export function getAuthToken(): string | null {
-  try {
-    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
+  return inMemoryToken;
 }
 
 export function setAuthToken(token: string | null): void {
-  try {
-    if (token) {
-      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } else {
-      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota errors
-  }
+  inMemoryToken = token;
 }
 
 export async function apiFetch<T = unknown>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const token = getAuthToken();
   const headers = new Headers(options.headers);
-  if (options.body && !headers.has('Content-Type')) {
+  headers.set('X-Requested-With', 'oa-ai');
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+  if (inMemoryToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
 
   const resp = await fetch(path, {
     ...options,
     headers,
+    credentials: 'include',
   });
 
   const text = await resp.text();
@@ -50,7 +48,10 @@ export async function apiFetch<T = unknown>(
 
   if (!resp.ok) {
     const errMsg =
-      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
+      data &&
+      typeof data === 'object' &&
+      'error' in data &&
+      typeof (data as { error?: unknown }).error === 'string'
         ? (data as { error: string }).error
         : `Request failed (HTTP ${resp.status})`;
     throw new Error(errMsg);

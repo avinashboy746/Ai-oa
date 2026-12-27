@@ -1,6 +1,8 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import path from 'node:path';
-import express, { type Request, type Response } from 'express';
+import cookieParser from 'cookie-parser';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
 import {
   getProviderStatuses,
@@ -20,14 +22,19 @@ import {
 import {
   appendAuditLog,
   bootstrapFirstAdmin,
+  consumePasswordResetToken,
+  createPasswordResetToken,
+  createSession,
   decryptApiKey,
   encryptApiKey,
   getDb,
   getTodayDateKey,
   getUserFromAuthHeader,
+  getUserFromSessionToken,
   getUserPublicAiConfig,
   hashPassword,
   isAdminSetupRequired,
+  isValidEmail,
   loginAccount,
   makeInitials,
   maskApiKey,
@@ -37,11 +44,13 @@ import {
   resetDailyIfNeeded,
   resetDefaults,
   resolveUserAiOverride,
+  revokeSession,
   sanitizeUsername,
   saveDb,
   toPublicReview,
   toPublicUser,
   verifyPassword,
+  type StoredMediaFile,
   type StoredUser,
   type StoredUserAiConfig,
 } from './server/store.ts';
@@ -62,6 +71,85 @@ import type {
 const app = express();
 app.set('trust proxy', 1);
 app.use(securityHeaders);
+app.use(cookieParser());
+
+const SESSION_COOKIE_NAME = 'oa_session';
+const UPLOADS_DIR = path.resolve('.oa_data', 'uploads');
+
+function ensureUploadsDir(): void {
+  if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true, mode: 0o700 });
+  }
+}
+
+function isSecureRequest(req: Request): boolean {
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || '').toLowerCase();
+  return proto.includes('https') || req.secure;
+}
+
+function setSessionCookie(req: Request, res: Response, token: string): void {
+  const maxAgeSec = 60 * 60 * 24 * 30;
+  if (isSecureRequest(req)) {
+    res.append(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`,
+    );
+  } else {
+    res.append(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax`,
+    );
+  }
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  if (isSecureRequest(req)) {
+    res.append(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`,
+    );
+  } else {
+    res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+  }
+}
+
+// Verify Origin matches Host (or custom header X-Requested-With) for cookie-authenticated mutations
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (
+    req.method === 'GET' ||
+    req.method === 'HEAD' ||
+    req.method === 'OPTIONS' ||
+    !req.path.startsWith('/api/')
+  ) {
+    next();
+    return;
+  }
+  const hasSessionCookie = Boolean(req.cookies?.[SESSION_COOKIE_NAME]);
+  if (!hasSessionCookie) {
+    next();
+    return;
+  }
+  if (req.headers['x-requested-with'] === 'oa-ai') {
+    next();
+    return;
+  }
+  const origin = req.headers.origin;
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!origin || !host) {
+    next();
+    return;
+  }
+  try {
+    const originHost = new URL(origin).host;
+    if (originHost === host) {
+      next();
+      return;
+    }
+  } catch {
+    // Reject malformed Origin
+  }
+  res.status(403).json({ error: 'Cross-site request blocked.' });
+});
 app.post(
   '/api/audio/transcribe',
   express.json({ limit: '10mb' }),
@@ -69,6 +157,19 @@ app.post(
     void (async () => {
       try {
         await handleAudioTranscribe(req, res);
+      } catch (err) {
+        next(err);
+      }
+    })();
+  },
+);
+app.post(
+  '/api/media/upload',
+  express.json({ limit: '36mb' }),
+  (req: Request, res: Response, next) => {
+    void (async () => {
+      try {
+        await handleMediaUpload(req, res);
       } catch (err) {
         next(err);
       }
@@ -174,8 +275,17 @@ app.post(
   }
 });
 
+function getAuthenticatedUser(req: Request): StoredUser | null {
+  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
+  if (typeof cookieToken === 'string' && cookieToken.length >= 20) {
+    const fromCookie = getUserFromSessionToken(cookieToken);
+    if (fromCookie) return fromCookie;
+  }
+  return getUserFromAuthHeader(req.headers.authorization);
+}
+
 function requireAuth(req: Request, res: Response): StoredUser | null {
-  const user = getUserFromAuthHeader(req.headers.authorization);
+  const user = getAuthenticatedUser(req);
   if (!user) {
     res.status(401).json({ error: 'Please sign in to continue.' });
     return null;
@@ -218,7 +328,7 @@ app.get('/api/catalog', (_req: Request, res: Response) => {
 // ---------- Public Reviews & Ratings ----------
 app.get('/api/reviews', (req: Request, res: Response) => {
   const db = getDb();
-  const viewer = getUserFromAuthHeader(req.headers.authorization);
+  const viewer = getAuthenticatedUser(req);
   const all = Object.values(db.reviews).sort(
     (a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt),
   );
@@ -325,7 +435,9 @@ app.post('/api/auth/register', authLimiter, (req: Request, res: Response) => {
     res.status(result.status).json({ error: result.error });
     return;
   }
-  res.status(201).json(result);
+  const sessionToken = createSession(result.user.uid);
+  setSessionCookie(req, res, sessionToken);
+  res.status(201).json({ user: result.user, token: result.token });
 });
 
 app.post('/api/auth/login', authLimiter, (req: Request, res: Response) => {
@@ -347,11 +459,28 @@ app.post('/api/auth/login', authLimiter, (req: Request, res: Response) => {
     res.status(result.status).json({ error: result.error });
     return;
   }
-  res.json(result);
+  const sessionToken = createSession(result.user.uid);
+  setSessionCookie(req, res, sessionToken);
+  res.json({ user: result.user, token: result.token });
 });
 
-app.post('/api/auth/logout', (_req: Request, res: Response) => {
+app.post('/api/auth/logout', (req: Request, res: Response) => {
+  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
+  if (typeof cookieToken === 'string') {
+    revokeSession(cookieToken);
+  }
+  clearSessionCookie(req, res);
   res.json({ ok: true });
+});
+
+app.get('/api/auth/session', (req: Request, res: Response) => {
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    res.status(401).json({ authenticated: false, user: null });
+    return;
+  }
+  resetDailyIfNeeded(user);
+  res.json({ authenticated: true, user: toPublicUser(user) });
 });
 
 app.get('/api/auth/me', (req: Request, res: Response) => {
@@ -359,6 +488,240 @@ app.get('/api/auth/me', (req: Request, res: Response) => {
   if (!user) return;
   resetDailyIfNeeded(user);
   res.json({ user: toPublicUser(user) });
+});
+
+app.post('/api/auth/forgot-password', authLimiter, (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { email?: unknown };
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!isValidEmail(email)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+  const created = createPasswordResetToken(email);
+  if (created) {
+    // Log reset path strictly server-side (never leak reset tokens to unauthenticated callers)
+    console.log(`[OA AI Password Reset] User: ${created.user.email} | Token: ${created.token}`);
+    appendAuditLog(
+      created.user.uid,
+      'password_reset_requested',
+      'user',
+      created.user.uid,
+      'Password reset token generated (30m expiry)',
+    );
+    saveDb();
+  }
+  // Always return a generic message to prevent email enumeration
+  res.json({
+    ok: true,
+    message:
+      'If an account matches that email, a single-use password reset token has been generated (valid for 30 minutes). Check your email or ask your server admin for the reset token.',
+  });
+});
+
+app.post('/api/auth/reset-password', authLimiter, (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { token?: unknown; newPassword?: unknown };
+  const token = typeof body.token === 'string' ? body.token.trim() : '';
+  const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+  if (!token) {
+    res.status(400).json({ error: 'Reset token is required.' });
+    return;
+  }
+  if (newPassword.length < 6) {
+    res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+    return;
+  }
+  const result = consumePasswordResetToken(token, newPassword);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  clearSessionCookie(req, res);
+  res.json({ ok: true, message: 'Password updated successfully. You can now sign in.' });
+});
+
+// Private full-text search across the signed-in user's own messages
+app.get('/api/messages/search', (req: Request, res: Response) => {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  const q = sanitizeStringInput(req.query['q'], 120).toLowerCase();
+  if (q.length < 2) {
+    res.json({ results: [] });
+    return;
+  }
+  const db = getDb();
+  const results = Object.values(db.messages)
+    .filter((m) => m.ownerId === user.uid && m.content.toLowerCase().includes(q))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, 40)
+    .map((m) => ({
+      id: m.id,
+      conversationId: m.conversationId,
+      conversationTitle: db.conversations[m.conversationId]?.title || 'Chat',
+      role: m.role,
+      snippet: m.content.slice(0, 220),
+      createdAt: m.createdAt,
+    }));
+  res.json({ results });
+});
+
+// ---------- Media Upload & Preview (Files stored safely on disk outside DB JSON; maps to R2 in Cloudflare) ----------
+const ALLOWED_MEDIA_MIMES: Record<string, { kind: 'image' | 'video' | 'document'; maxBytes: number }> = {
+  'image/png': { kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/jpeg': { kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/webp': { kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/gif': { kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'video/mp4': { kind: 'video', maxBytes: 25 * 1024 * 1024 },
+  'video/webm': { kind: 'video', maxBytes: 25 * 1024 * 1024 },
+  'application/pdf': { kind: 'document', maxBytes: 15 * 1024 * 1024 },
+  'text/plain': { kind: 'document', maxBytes: 5 * 1024 * 1024 },
+  'text/markdown': { kind: 'document', maxBytes: 5 * 1024 * 1024 },
+  'application/json': { kind: 'document', maxBytes: 5 * 1024 * 1024 },
+};
+
+app.get('/api/media', (req: Request, res: Response) => {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  const db = getDb();
+  const files = Object.values(db.mediaFiles)
+    .filter((f) => f.ownerId === user.uid)
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    .slice(0, 100)
+    .map((f) => ({
+      id: f.id,
+      originalName: f.originalName,
+      mimeType: f.mimeType,
+      sizeBytes: f.sizeBytes,
+      kind: f.kind,
+      url: `/api/media/${f.id}/file`,
+      createdAt: f.createdAt,
+    }));
+  res.json({ files });
+});
+
+async function handleMediaUpload(req: Request, res: Response): Promise<void> {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  let limited = false;
+  await new Promise<void>((resolve) => {
+    chatLimiter(req, res, () => {
+      resolve();
+    });
+    if (res.headersSent) {
+      limited = true;
+      resolve();
+    }
+  });
+  if (limited || res.headersSent) return;
+
+  const body = (req.body ?? {}) as {
+    filename?: unknown;
+    mimeType?: unknown;
+    dataBase64?: unknown;
+    conversationId?: unknown;
+  };
+  const rawMime =
+    typeof body.mimeType === 'string' ? body.mimeType.split(';')[0].trim().toLowerCase() : '';
+  const rule = ALLOWED_MEDIA_MIMES[rawMime];
+  if (!rule) {
+    res.status(400).json({
+      error: 'Unsupported file type. Allowed: PNG, JPG, WebP, GIF, MP4, WebM, PDF, TXT, MD, JSON.',
+    });
+    return;
+  }
+  if (typeof body.dataBase64 !== 'string' || !body.dataBase64.trim()) {
+    res.status(400).json({ error: 'File data is required.' });
+    return;
+  }
+  const cleanB64 = body.dataBase64.replace(/^data:[^;]+;base64,/, '').trim();
+  const buf = Buffer.from(cleanB64, 'base64');
+  if (buf.length === 0 || buf.length > rule.maxBytes) {
+    res.status(413).json({
+      error: `File size exceeds the ${Math.round(rule.maxBytes / (1024 * 1024))}MB limit for ${rule.kind} files.`,
+    });
+    return;
+  }
+
+  ensureUploadsDir();
+  const id = newId();
+  const ext = rawMime.split('/')[1]?.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'bin';
+  const storageKey = `${id}.${ext}`;
+  const resolved = path.resolve(UPLOADS_DIR, storageKey);
+  if (!resolved.startsWith(UPLOADS_DIR + path.sep)) {
+    res.status(400).json({ error: 'Invalid upload path.' });
+    return;
+  }
+
+  fs.writeFileSync(resolved, buf, { mode: 0o600 });
+  const safeName = sanitizeStringInput(body.filename, 120).replace(/[\\/:*?"<>|]/g, '_') || storageKey;
+  const convId =
+    typeof body.conversationId === 'string' ? sanitizeStringInput(body.conversationId, 128) : '';
+
+  const record: StoredMediaFile = {
+    id,
+    ownerId: user.uid,
+    ...(convId ? { conversationId: convId } : {}),
+    originalName: safeName,
+    mimeType: rawMime,
+    sizeBytes: buf.length,
+    storageKey,
+    kind: rule.kind,
+    createdAt: new Date().toISOString(),
+  };
+  const db = getDb();
+  db.mediaFiles[id] = record;
+  saveDb();
+
+  res.status(201).json({
+    file: {
+      id: record.id,
+      originalName: record.originalName,
+      mimeType: record.mimeType,
+      sizeBytes: record.sizeBytes,
+      kind: record.kind,
+      url: `/api/media/${record.id}/file`,
+      createdAt: record.createdAt,
+    },
+  });
+}
+
+app.get('/api/media/:id/file', (req: Request, res: Response) => {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  const db = getDb();
+  const record = db.mediaFiles[String(req.params.id)];
+  if (!record || (record.ownerId !== user.uid && user.role !== 'admin')) {
+    res.status(404).json({ error: 'File not found.' });
+    return;
+  }
+  const resolved = path.resolve(UPLOADS_DIR, record.storageKey);
+  if (!resolved.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolved)) {
+    res.status(404).json({ error: 'File not found.' });
+    return;
+  }
+  const safeDisp = record.kind === 'document' && record.mimeType !== 'application/pdf' ? 'attachment' : 'inline';
+  res.setHeader('Content-Type', record.mimeType);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `${safeDisp}; filename="${record.originalName.replace(/["\r\n]/g, '')}"`);
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  fs.createReadStream(resolved).pipe(res);
+});
+
+app.delete('/api/media/:id', (req: Request, res: Response) => {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  const db = getDb();
+  const record = db.mediaFiles[String(req.params.id)];
+  if (!record || (record.ownerId !== user.uid && user.role !== 'admin')) {
+    res.status(404).json({ error: 'File not found.' });
+    return;
+  }
+  const resolved = path.resolve(UPLOADS_DIR, record.storageKey);
+  if (resolved.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(resolved)) {
+    fs.unlinkSync(resolved);
+  }
+  delete db.mediaFiles[record.id];
+  saveDb();
+  res.json({ ok: true });
 });
 
 app.patch('/api/auth/profile', (req: Request, res: Response) => {
@@ -637,8 +1000,28 @@ app.delete('/api/auth/account', (req: Request, res: Response) => {
   for (const [rid, rev] of Object.entries(db.reviews)) {
     if (rev.ownerId === user.uid) delete db.reviews[rid];
   }
+  for (const [sid, sess] of Object.entries(db.sessions)) {
+    if (sess.uid === user.uid) delete db.sessions[sid];
+  }
+  for (const [prid, pr] of Object.entries(db.passwordResets)) {
+    if (pr.uid === user.uid) delete db.passwordResets[prid];
+  }
+  for (const [fid, file] of Object.entries(db.mediaFiles)) {
+    if (file.ownerId === user.uid) {
+      const resolved = path.resolve(UPLOADS_DIR, file.storageKey);
+      if (resolved.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(resolved)) {
+        try {
+          fs.unlinkSync(resolved);
+        } catch {
+          // Best-effort cleanup
+        }
+      }
+      delete db.mediaFiles[fid];
+    }
+  }
   delete db.users[user.uid];
   saveDb();
+  clearSessionCookie(req, res);
   res.json({ ok: true });
 });
 
@@ -942,7 +1325,7 @@ function buildModelBenchmarkStats(
 }
 
 app.get('/api/models/benchmarks', (req: Request, res: Response) => {
-  const viewer = getUserFromAuthHeader(req.headers.authorization);
+  const viewer = getAuthenticatedUser(req);
   const requestedScope = req.query['scope'] === 'user' ? 'user' : 'all';
   const scope: 'all' | 'user' = requestedScope === 'user' && viewer ? 'user' : 'all';
 

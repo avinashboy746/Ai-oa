@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 import {
   getProviderStatuses,
   streamOAResponse,
@@ -74,7 +73,9 @@ app.use(securityHeaders);
 app.use(cookieParser());
 
 const SESSION_COOKIE_NAME = 'oa_session';
-const UPLOADS_DIR = path.resolve('.oa_data', 'uploads');
+const UPLOADS_DIR = process.env['VERCEL']
+  ? path.join('/tmp', '.oa_data', 'uploads')
+  : path.resolve('.oa_data', 'uploads');
 
 function ensureUploadsDir(): void {
   if (!fs.existsSync(UPLOADS_DIR)) {
@@ -2294,9 +2295,12 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
   }
 });
 
+export { app };
+
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
   if (process.env['NODE_ENV'] !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
@@ -2342,4 +2346,6 @@ async function startServer() {
   });
 }
 
-void startServer();
+if (!process.env['VERCEL']) {
+  void startServer();
+}

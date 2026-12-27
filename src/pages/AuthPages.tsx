@@ -15,7 +15,7 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
 
 function getPasswordStrength(password: string): { score: number; label: string; color: string } {
-  if (!password) return { score: 0, label: '', color: 'bg-stone-700' };
+  if (!password) return { score: 0, label: '', color: 'bg-slate-700' };
   let score = 0;
   if (password.length >= 6) score += 1;
   if (password.length >= 10) score += 1;
@@ -24,7 +24,7 @@ function getPasswordStrength(password: string): { score: number; label: string; 
   if (score <= 1) return { score: 1, label: 'Weak', color: 'bg-red-500' };
   if (score === 2) return { score: 2, label: 'Fair', color: 'bg-amber-500' };
   if (score === 3) return { score: 3, label: 'Strong', color: 'bg-emerald-500' };
-  return { score: 4, label: 'Excellent', color: 'bg-[#D4AF37]' };
+  return { score: 4, label: 'Excellent', color: 'bg-blue-500' };
 }
 
 function isValidEmailFormat(value: string): boolean {
@@ -64,16 +64,16 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.12),transparent_55%)]">
-      <div className="w-full max-w-md rounded-2xl border border-[#D4AF37]/25 bg-white dark:bg-[#0D0D12] p-8 oa-gold-ring">
+    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_55%)]">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120] p-8 oa-blue-ring">
         <div className="text-center">
           <div className="flex justify-center">
             <OALogo size={42} showWordmark={false} />
           </div>
-          <h1 className="mt-4 font-display text-2xl font-bold text-stone-900 dark:text-[#F5F1E6]">
+          <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
             Sign in to OA <span className="oa-gradient-text">AI</span>
           </h1>
-          <p className="mt-1.5 text-sm text-stone-600 dark:text-stone-400">
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
             Secure session powered by PBKDF2 hashing &amp; HttpOnly cookies.
           </p>
         </div>
@@ -82,12 +82,12 @@ export function LoginPage() {
           <div>
             <label
               htmlFor="login-identifier"
-              className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-1.5"
+              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
             >
               Email or Username
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none h-4 w-4 text-[#B8860B] dark:text-[#D4AF37]/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Mail className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="login-identifier"
                 type="text"
@@ -97,7 +97,7 @@ export function LoginPage() {
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="you@example.com or username"
-                className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] pl-10 pr-3.5 py-2.5 text-sm text-stone-900 dark:text-[#F5F1E6] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60 disabled:opacity-60"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
               />
             </div>
           </div>
@@ -106,7 +106,7 @@ export function LoginPage() {
             <div className="flex items-center justify-between mb-1.5">
               <label
                 htmlFor="login-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400"
               >
                 Password
               </label>
@@ -116,13 +116,13 @@ export function LoginPage() {
                   e.preventDefault();
                   navigate('/forgot-password');
                 }}
-                className="text-xs font-medium text-[#B8860B] dark:text-[#F5D061] hover:underline"
+                className="text-xs font-medium text-blue-600 dark:text-sky-400 hover:underline"
               >
                 Forgot password?
               </a>
             </div>
             <div className="relative">
-              <Lock className="pointer-events-none h-4 w-4 text-[#B8860B] dark:text-[#D4AF37]/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Lock className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="login-password"
                 type={showPassword ? 'text' : 'password'}
@@ -132,13 +132,13 @@ export function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] pl-10 pr-10 py-2.5 text-sm text-stone-900 dark:text-[#F5F1E6] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60 disabled:opacity-60"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-[#D4AF37] cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-500 cursor-pointer"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -164,12 +164,12 @@ export function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-stone-500">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#D4AF37]" />
+        <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+          <ShieldCheck className="h-3.5 w-3.5 text-blue-500" />
           <span>Protected by server-verified encrypted sessions</span>
         </div>
 
-        <p className="mt-5 text-center text-sm text-stone-600 dark:text-stone-400">
+        <p className="mt-5 text-center text-sm text-slate-600 dark:text-slate-400">
           New to OA AI?{' '}
           <a
             href="/register"
@@ -177,7 +177,7 @@ export function LoginPage() {
               e.preventDefault();
               navigate('/register');
             }}
-            className="font-semibold text-[#B8860B] dark:text-[#F5D061] hover:underline"
+            className="font-semibold text-blue-600 dark:text-sky-400 hover:underline"
           >
             Create an account
           </a>
@@ -240,16 +240,16 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.12),transparent_55%)]">
-      <div className="w-full max-w-md rounded-2xl border border-[#D4AF37]/25 bg-white dark:bg-[#0D0D12] p-8 oa-gold-ring">
+    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_55%)]">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120] p-8 oa-blue-ring">
         <div className="text-center">
           <div className="flex justify-center">
             <OALogo size={42} showWordmark={false} />
           </div>
-          <h1 className="mt-4 font-display text-2xl font-bold text-stone-900 dark:text-[#F5F1E6]">
+          <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
             Create your OA <span className="oa-gradient-text">AI</span> Account
           </h1>
-          <p className="mt-1.5 text-sm text-stone-600 dark:text-stone-400">
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
             Instant private workspace with zero external setup required.
           </p>
         </div>
@@ -258,12 +258,12 @@ export function RegisterPage() {
           <div>
             <label
               htmlFor="reg-username"
-              className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-1.5"
+              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
             >
               Username
             </label>
             <div className="relative">
-              <User className="pointer-events-none h-4 w-4 text-[#B8860B] dark:text-[#D4AF37]/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <User className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="reg-username"
                 type="text"
@@ -275,7 +275,7 @@ export function RegisterPage() {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="alex_dev"
-                className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] pl-10 pr-3.5 py-2.5 text-sm text-stone-900 dark:text-[#F5F1E6] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60 disabled:opacity-60"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
               />
             </div>
           </div>
@@ -283,12 +283,12 @@ export function RegisterPage() {
           <div>
             <label
               htmlFor="reg-email"
-              className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-1.5"
+              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
             >
               Email Address
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none h-4 w-4 text-[#B8860B] dark:text-[#D4AF37]/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Mail className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="reg-email"
                 type="email"
@@ -298,7 +298,7 @@ export function RegisterPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] pl-10 pr-3.5 py-2.5 text-sm text-stone-900 dark:text-[#F5F1E6] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60 disabled:opacity-60"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
               />
             </div>
           </div>
@@ -306,12 +306,12 @@ export function RegisterPage() {
           <div>
             <label
               htmlFor="reg-password"
-              className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-1.5"
+              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
             >
               Password
             </label>
             <div className="relative">
-              <Lock className="pointer-events-none h-4 w-4 text-[#B8860B] dark:text-[#D4AF37]/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Lock className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="reg-password"
                 type={showPassword ? 'text' : 'password'}
@@ -322,13 +322,13 @@ export function RegisterPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Minimum 6 characters"
-                className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] pl-10 pr-10 py-2.5 text-sm text-stone-900 dark:text-[#F5F1E6] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60 disabled:opacity-60"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-[#D4AF37] cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-500 cursor-pointer"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -340,12 +340,12 @@ export function RegisterPage() {
                     <span
                       key={lvl}
                       className={`h-1 flex-1 rounded-full transition-colors ${
-                        lvl <= strength.score ? strength.color : 'bg-stone-300 dark:bg-stone-800'
+                        lvl <= strength.score ? strength.color : 'bg-slate-300 dark:bg-slate-800'
                       }`}
                     />
                   ))}
                 </div>
-                <span className="text-[10px] font-semibold text-stone-500">{strength.label}</span>
+                <span className="text-[10px] font-semibold text-slate-500">{strength.label}</span>
               </div>
             )}
           </div>
@@ -353,7 +353,7 @@ export function RegisterPage() {
           <div>
             <label
               htmlFor="reg-confirm-password"
-              className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-1.5"
+              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
             >
               Confirm Password
             </label>
@@ -367,7 +367,7 @@ export function RegisterPage() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Re-enter your password"
-              className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] px-3.5 py-2.5 text-sm text-stone-900 dark:text-[#F5F1E6] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60 disabled:opacity-60"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
             />
           </div>
 
@@ -390,7 +390,7 @@ export function RegisterPage() {
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-stone-600 dark:text-stone-400">
+        <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
           Already have an account?{' '}
           <a
             href="/login"
@@ -398,7 +398,7 @@ export function RegisterPage() {
               e.preventDefault();
               navigate('/login');
             }}
-            className="font-semibold text-[#B8860B] dark:text-[#F5D061] hover:underline"
+            className="font-semibold text-blue-600 dark:text-sky-400 hover:underline"
           >
             Sign in
           </a>
@@ -476,25 +476,25 @@ export function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.12),transparent_55%)]">
-      <div className="w-full max-w-md rounded-2xl border border-[#D4AF37]/25 bg-white dark:bg-[#0D0D12] p-8 space-y-6 oa-gold-ring">
+    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_55%)]">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120] p-8 space-y-6 oa-blue-ring">
         <div className="text-center">
           <div className="flex justify-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl oa-gradient-bg">
               <KeyRound className="h-6 w-6" />
             </div>
           </div>
-          <h1 className="mt-4 font-display text-2xl font-bold text-stone-900 dark:text-[#F5F1E6]">
+          <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
             {step === 'request' ? 'Reset Your Password' : 'Enter Reset Token'}
           </h1>
-          <p className="mt-1.5 text-sm text-stone-600 dark:text-stone-400">
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
             {step === 'request'
               ? 'We will generate a single-use expiring reset token for your account.'
               : 'Paste your single-use token and choose a new password.'}
           </p>
         </div>
 
-        <div className="flex rounded-xl border border-stone-200 dark:border-[#D4AF37]/20 bg-[#FAF8F2] dark:bg-[#060608] p-1">
+        <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] p-1">
           {(['request', 'reset'] as const).map((tab) => (
             <button
               key={tab}
@@ -506,7 +506,7 @@ export function ForgotPasswordPage() {
               className={`flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 step === tab
                   ? 'oa-gradient-bg'
-                  : 'text-stone-500 hover:text-stone-900 dark:hover:text-[#F5F1E6]'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {tab === 'request' ? '1. Request Token' : '2. Set New Password'}
@@ -519,7 +519,7 @@ export function ForgotPasswordPage() {
             <div>
               <label
                 htmlFor="forgot-email"
-                className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-1.5"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
               >
                 Account Email
               </label>
@@ -531,7 +531,7 @@ export function ForgotPasswordPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] px-3.5 py-2.5 text-sm text-stone-900 dark:text-[#F5F1E6] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
               />
             </div>
 
@@ -561,7 +561,7 @@ export function ForgotPasswordPage() {
             <div>
               <label
                 htmlFor="reset-token"
-                className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-1.5"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
               >
                 Reset Token
               </label>
@@ -573,14 +573,14 @@ export function ForgotPasswordPage() {
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="Paste your 30-minute reset token"
-                className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] px-3.5 py-2.5 text-sm font-mono text-stone-900 dark:text-[#F5F1E6] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
               />
             </div>
 
             <div>
               <label
                 htmlFor="reset-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-1.5"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
               >
                 New Password
               </label>
@@ -594,13 +594,13 @@ export function ForgotPasswordPage() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Minimum 6 characters"
-                  className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] pl-3.5 pr-10 py-2.5 text-sm text-stone-900 dark:text-[#F5F1E6] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-3.5 pr-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-[#D4AF37] cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-500 cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -610,7 +610,7 @@ export function ForgotPasswordPage() {
             <div>
               <label
                 htmlFor="reset-confirm"
-                className="block text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-1.5"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
               >
                 Confirm New Password
               </label>
@@ -623,7 +623,7 @@ export function ForgotPasswordPage() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter new password"
-                className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 bg-[#FAF8F2] dark:bg-[#060608] px-3.5 py-2.5 text-sm text-stone-900 dark:text-[#F5F1E6] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
               />
             </div>
 
@@ -653,7 +653,7 @@ export function ForgotPasswordPage() {
         <button
           type="button"
           onClick={() => navigate('/login')}
-          className="w-full rounded-xl border border-stone-300 dark:border-[#D4AF37]/25 py-2.5 text-sm font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-[#14141C] cursor-pointer"
+          className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-pointer"
         >
           Back to Sign In
         </button>

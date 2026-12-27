@@ -109,13 +109,13 @@ export function MediaVaultSection() {
   };
 
   return (
-    <div className="rounded-2xl border border-[#D4AF37]/20 bg-white dark:bg-[#0D0D12] p-6 space-y-5">
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120] p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="font-display text-lg font-bold text-stone-900 dark:text-[#F5F1E6]">
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
             Media &amp; Document Manager
           </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Upload images (10MB), videos (25MB), PDFs &amp; docs (15MB). Stored privately outside the database (maps to Cloudflare R2 in production).
           </p>
         </div>
@@ -157,7 +157,7 @@ export function MediaVaultSection() {
           <span>Loading your files...</span>
         </div>
       ) : files.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-stone-300 dark:border-[#D4AF37]/25 py-8 text-center text-xs text-stone-500">
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-8 text-center text-xs text-slate-500">
           No files uploaded yet. Click <strong>Upload File</strong> above to store an image, video, or document.
         </div>
       ) : (
@@ -165,7 +165,7 @@ export function MediaVaultSection() {
           {files.map((item) => (
             <div
               key={item.id}
-              className="overflow-hidden rounded-xl border border-stone-200 dark:border-[#D4AF37]/20 bg-[#FAF8F2] dark:bg-[#060608] flex flex-col"
+              className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] flex flex-col"
             >
               <div className="aspect-video w-full bg-black/80 flex items-center justify-center overflow-hidden">
                 {item.kind === 'image' ? (
@@ -181,7 +181,7 @@ export function MediaVaultSection() {
                     href={item.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex flex-col items-center gap-2 text-[#D4AF37] hover:underline"
+                    className="flex flex-col items-center gap-2 text-sky-400 hover:underline"
                   >
                     <FileText className="h-8 w-8" />
                     <span className="text-xs font-medium">Open Document</span>
@@ -190,17 +190,17 @@ export function MediaVaultSection() {
               </div>
               <div className="flex items-center justify-between gap-2 p-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-stone-900 dark:text-[#F5F1E6] truncate">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
                     {item.kind === 'image' ? (
-                      <ImageIcon className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                      <ImageIcon className="h-3.5 w-3.5 text-blue-500 shrink-0" />
                     ) : item.kind === 'video' ? (
-                      <Film className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                      <Film className="h-3.5 w-3.5 text-blue-500 shrink-0" />
                     ) : (
-                      <FileText className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                      <FileText className="h-3.5 w-3.5 text-blue-500 shrink-0" />
                     )}
                     <span className="truncate">{item.originalName}</span>
                   </div>
-                  <p className="text-[11px] text-stone-500 font-mono">{formatBytes(item.sizeBytes)}</p>
+                  <p className="text-[11px] text-slate-500 font-mono">{formatBytes(item.sizeBytes)}</p>
                 </div>
                 <button
                   type="button"

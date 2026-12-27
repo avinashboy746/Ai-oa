@@ -36,7 +36,7 @@ function YouTubePreviewCard({ videoId }: { videoId: string }) {
   const safeUrl = `https://www.youtube.com/watch?v=${videoId}`;
 
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-[#D4AF37]/25 bg-[#0D0D12]">
+    <div className="my-3 overflow-hidden rounded-xl border border-blue-500/25 bg-[#0B1120]">
       {playing ? (
         <div className="aspect-video w-full">
           <iframe
@@ -51,7 +51,7 @@ function YouTubePreviewCard({ videoId }: { videoId: string }) {
         <button
           type="button"
           onClick={() => setPlaying(true)}
-          className="group relative flex w-full items-center gap-3 p-2.5 text-left hover:bg-[#14141C] transition-colors cursor-pointer"
+          className="group relative flex w-full items-center gap-3 p-2.5 text-left hover:bg-slate-900 transition-colors cursor-pointer"
         >
           <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-lg bg-black">
             <img
@@ -62,17 +62,17 @@ function YouTubePreviewCard({ videoId }: { videoId: string }) {
             />
             <span className="absolute inset-0 flex items-center justify-center bg-black/30">
               <span className="flex h-8 w-8 items-center justify-center rounded-full oa-gradient-bg shadow">
-                <Play className="h-3.5 w-3.5 fill-current ml-0.5" />
+                <Play className="h-3.5 w-3.5 fill-current ml-0.5 text-white" />
               </span>
             </span>
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#F5D061]">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-400">
               <Youtube className="h-3.5 w-3.5" />
               <span>YouTube Preview</span>
             </div>
-            <p className="mt-0.5 truncate text-xs text-stone-300 font-mono">{safeUrl}</p>
-            <p className="mt-0.5 text-[11px] text-stone-500">Click to play inline</p>
+            <p className="mt-0.5 truncate text-xs text-slate-300 font-mono">{safeUrl}</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Click to play inline</p>
           </div>
         </button>
       )}
@@ -106,8 +106,8 @@ function CodeBlockHeader({
   };
 
   return (
-    <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[#D4AF37]/15 bg-[#121218] text-xs text-stone-300">
-      <span className="font-mono uppercase tracking-wider text-[11px] text-[#D4AF37]">
+    <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-800 bg-[#0F172A] text-xs text-slate-300">
+      <span className="font-mono uppercase tracking-wider text-[11px] text-sky-400">
         {lang || 'code'}
       </span>
       <div className="flex items-center gap-2">
@@ -118,7 +118,7 @@ function CodeBlockHeader({
               const doc = buildPreviewDocument(fullMarkdown, code);
               if (doc) onPreviewHtml(doc);
             }}
-            className="inline-flex items-center gap-1 rounded-md bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 border border-[#D4AF37]/40 px-2.5 py-1 text-[11px] font-medium text-[#F5D061] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 px-2.5 py-1 text-[11px] font-medium text-sky-300 transition-colors cursor-pointer"
           >
             <Eye className="h-3 w-3" />
             <span>Preview Website</span>
@@ -127,7 +127,7 @@ function CodeBlockHeader({
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded-md hover:bg-stone-800 px-2 py-1 text-[11px] font-medium text-stone-300 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-md hover:bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors cursor-pointer"
         >
           {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
           <span>{copied ? 'Copied' : 'Copy Code'}</span>
@@ -141,7 +141,7 @@ export function MarkdownMessage({ content, onPreviewHtml }: MarkdownMessageProps
   const youtubeIds = useMemo(() => extractYouTubeIds(content), [content]);
 
   return (
-    <div className="prose-oa text-[15px] text-stone-800 dark:text-[#F5F1E6] break-words">
+    <div className="prose-oa text-[15px] text-slate-800 dark:text-slate-100 break-words">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeHighlight]}
@@ -154,7 +154,7 @@ export function MarkdownMessage({ content, onPreviewHtml }: MarkdownMessageProps
                 href={safe}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#B8860B] dark:text-[#F5D061] underline hover:opacity-80"
+                className="text-blue-600 dark:text-sky-400 underline hover:opacity-80"
               >
                 {children}
               </a>

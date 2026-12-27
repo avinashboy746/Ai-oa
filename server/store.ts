@@ -32,7 +32,9 @@ import {
   type UserStatus,
 } from '../src/types/oa.ts';
 
-const DATA_DIR = path.resolve('.oa_data');
+const DATA_DIR = process.env['VERCEL']
+  ? path.join('/tmp', '.oa_data')
+  : path.resolve('.oa_data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const SECRET_FILE = path.join(DATA_DIR, 'secret');
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
@@ -126,14 +128,18 @@ function ensureDataDir(): void {
 function loadSessionSecret(): string {
   const fromEnv = process.env['OA_SESSION_SECRET']?.trim();
   if (fromEnv && fromEnv.length >= 16) return fromEnv;
-  ensureDataDir();
-  if (fs.existsSync(SECRET_FILE)) {
-    const existing = fs.readFileSync(SECRET_FILE, 'utf8').trim();
-    if (existing.length >= 32) return existing;
+  try {
+    ensureDataDir();
+    if (fs.existsSync(SECRET_FILE)) {
+      const existing = fs.readFileSync(SECRET_FILE, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
   }
-  const generated = crypto.randomBytes(32).toString('hex');
-  fs.writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
-  return generated;
 }
 
 const SESSION_SECRET = loadSessionSecret();
@@ -528,10 +534,14 @@ export function getDb(): DatabaseSchema {
 
 export function saveDb(): void {
   if (!dbCache) return;
-  ensureDataDir();
-  const tmpFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(dbCache, null, 2), { mode: 0o600 });
-  fs.renameSync(tmpFile, DB_FILE);
+  try {
+    ensureDataDir();
+    const tmpFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(dbCache, null, 2), { mode: 0o600 });
+    fs.renameSync(tmpFile, DB_FILE);
+  } catch (err) {
+    console.warn('Unable to persist DB file:', err instanceof Error ? err.message : err);
+  }
 }
 
 export function toPublicUser(user: StoredUser): UserProfile {

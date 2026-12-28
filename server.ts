@@ -2140,7 +2140,15 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
     systemPrompt?: unknown;
     ragContext?: unknown;
     messages?: unknown;
+    chatMode?: unknown;
+    language?: unknown;
   };
+
+  const chatMode: 'chat' | 'coding' = body.chatMode === 'coding' ? 'coding' : 'chat';
+  const language: 'auto' | 'en' | 'hi' | 'hinglish' =
+    body.language === 'en' || body.language === 'hi' || body.language === 'hinglish'
+      ? body.language
+      : 'auto';
 
   const modelId: ModelId = body.modelId === 'OA_AI_V2' ? 'OA_AI_V2' : 'OA_AI_V1';
   if (modelId === 'OA_AI_V2' && user.role !== 'admin' && plan && !plan.allowV2) {
@@ -2229,6 +2237,8 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
       systemPrompt,
       messages,
       userOverride,
+      chatMode,
+      language,
       signal: abortController.signal,
       onDelta: (text) => {
         accumulated += text;
@@ -2268,8 +2278,11 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
       dateKey: getTodayDateKey(),
     });
   } catch (err) {
+    if (abortController.signal.aborted) {
+      return;
+    }
     const rawMsg = err instanceof Error ? err.message : 'AI provider request failed.';
-    let userMessage = rawMsg;
+    let userMessage = 'Unable to complete the AI request right now. Please try again.';
     if (userOverride) {
       const label =
         userOverride.provider === 'openai'
@@ -2278,16 +2291,24 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
             ? 'Anthropic'
             : 'Custom endpoint';
       if (/401|403|PERMISSION_DENIED|API_KEY_INVALID/.test(rawMsg)) {
-        userMessage = `Your ${label} API key was rejected. Check your key in Settings -> API Configuration.`;
+        userMessage = `Your ${label} API key was rejected. Please verify the key configured on the server.`;
       } else if (/429|RESOURCE_EXHAUSTED/.test(rawMsg)) {
         userMessage = `Your ${label} account hit a rate or quota limit. Check your billing or try again shortly.`;
+      } else if (/timeout|stalled|ETIMEDOUT/i.test(rawMsg)) {
+        userMessage = `Your ${label} provider timed out while responding. Please try again.`;
       } else {
-        userMessage = `Your ${label} provider failed to respond. Verify your configuration in Settings.`;
+        userMessage = `Your ${label} provider failed to respond. Please try again shortly.`;
       }
     } else if (/PERMISSION_DENIED|API_KEY_INVALID|403|401/.test(rawMsg)) {
       userMessage = 'The AI service rejected the request. Please try again in a moment.';
     } else if (/RESOURCE_EXHAUSTED|429/.test(rawMsg)) {
       userMessage = 'Too many requests right now. Please wait a few seconds and try again.';
+    } else if (/timeout|stalled|ETIMEDOUT/i.test(rawMsg)) {
+      userMessage = 'The AI response timed out. Please try sending a shorter prompt or retry.';
+    } else if (/500|502|503|504/.test(rawMsg)) {
+      userMessage = 'The AI server is temporarily busy. Please try again in a moment.';
+    } else if (rawMsg.length > 0 && rawMsg.length <= 200 && !/<!doctype|<html/i.test(rawMsg)) {
+      userMessage = rawMsg;
     }
     sendEvent('error', { message: userMessage });
   } finally {

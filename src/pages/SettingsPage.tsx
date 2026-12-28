@@ -1,67 +1,56 @@
-import { Download, Gauge, KeyRound, Settings2, ShieldCheck, Sliders, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { ApiConfigModal } from '../components/ApiConfigModal.tsx';
+import {
+  Code2,
+  Download,
+  Gauge,
+  Globe,
+  LogOut,
+  MessageSquare,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  User,
+} from 'lucide-react';
+import { useState } from 'react';
 import { ModelBenchmarkTab } from '../components/ModelBenchmarkTab.tsx';
 import { PWAInstallButton } from '../components/PWAInstallButton.tsx';
+import { UserAvatar } from '../components/UserAvatar.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
 import { useTheme } from '../contexts/ThemeContext.tsx';
-import { apiFetch } from '../lib/api.ts';
-import type { UserAiConfigPublic } from '../types/oa.ts';
+import { apiFetch, formatRecordDate } from '../lib/api.ts';
+import {
+  loadPreferences,
+  savePreferences,
+  type ChatMode,
+  type OAPreferences,
+  type PreferredLanguage,
+} from '../lib/preferences.ts';
 
-const EMPTY_AI_CONFIG: UserAiConfigPublic = {
-  activeProvider: 'default',
-  openai: { enabled: false, hasKey: false, keyHint: '', model: 'gpt-4o-mini' },
-  anthropic: { enabled: false, hasKey: false, keyHint: '', model: 'claude-sonnet-4-20250514' },
-  custom: { enabled: false, hasKey: false, keyHint: '', model: '', endpoint: '' },
-};
+const CARD_CLS =
+  'rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#151923] p-6';
 
 export function SettingsPage() {
   const { navigate, query } = useRouter();
   const { theme, setTheme } = useTheme();
-  const { profile, updateUserProfileData } = useAuth();
+  const { profile, updateUserProfileData, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'general' | 'benchmarks'>(
     query.get('tab') === 'benchmarks' ? 'benchmarks' : 'general',
   );
+  const [prefs, setPrefs] = useState<OAPreferences>(() => loadPreferences());
 
   const [exporting, setExporting] = useState(false);
   const [confirmClearChats, setConfirmClearChats] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [privacyMsg, setPrivacyMsg] = useState<string | null>(null);
+  const [prefSavedMsg, setPrefSavedMsg] = useState<string | null>(null);
 
-  const [aiConfig, setAiConfig] = useState<UserAiConfigPublic>(EMPTY_AI_CONFIG);
-  const [apiModalOpen, setApiModalOpen] = useState(false);
-  const [apiMsg, setApiMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!profile) {
-      setAiConfig(EMPTY_AI_CONFIG);
-      return;
-    }
-    let active = true;
-    apiFetch<{ config: UserAiConfigPublic }>('/api/auth/ai-config')
-      .then((res) => {
-        if (active && res.config) setAiConfig(res.config);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [profile]);
-
-  const activeProviderLabel =
-    aiConfig.activeProvider === 'openai'
-      ? `OpenAI (${aiConfig.openai.model || 'gpt-4o-mini'})`
-      : aiConfig.activeProvider === 'anthropic'
-        ? `Anthropic (${aiConfig.anthropic.model || 'claude-sonnet-4-20250514'})`
-        : aiConfig.activeProvider === 'custom'
-          ? `Custom Endpoint (${aiConfig.custom.model || 'default'})`
-          : 'Default OA AI Engine';
-
-  const enabledCount = [aiConfig.openai, aiConfig.anthropic, aiConfig.custom].filter(
-    (p) => p.enabled,
-  ).length;
+  const updatePref = <K extends keyof OAPreferences>(key: K, value: OAPreferences[K]) => {
+    const next = savePreferences({ [key]: value });
+    setPrefs(next);
+    setPrefSavedMsg('Preferences saved.');
+    window.setTimeout(() => setPrefSavedMsg(null), 1800);
+  };
 
   const handleTheme = (mode: 'dark' | 'light') => {
     setTheme(mode);
@@ -113,33 +102,37 @@ export function SettingsPage() {
     }
   };
 
+  const handleLogout = async () => {
+    await logout();
+    navigate('/');
+  };
+
   return (
-    <div className="mx-auto max-w-4xl px-6 py-12 space-y-8">
+    <div className="mx-auto max-w-4xl px-6 py-10 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-bold text-slate-900 dark:text-white">
+          <h1 className="font-display text-3xl font-bold text-[#11141c] dark:text-white">
             Settings
           </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Customize appearance, API providers, privacy controls, and compare OA AI V1 vs V2 speed.
+          <p className="mt-1 text-sm text-slate-600 dark:text-[#9298a8]">
+            Manage your account, appearance, language, chat preferences, and model benchmarks.
           </p>
         </div>
 
-        {/* Settings Tabs */}
         <div
           role="tablist"
           aria-label="Settings sections"
-          className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-[#07090F] p-1"
+          className="inline-flex rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-100 dark:bg-[#11141c] p-1"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'general'}
             onClick={() => setActiveTab('general')}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'general'
-                ? 'bg-white dark:bg-[#0F131E] text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-[#5865f2] text-white'
+                : 'text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white'
             }`}
           >
             <Sliders className="h-3.5 w-3.5" />
@@ -150,10 +143,10 @@ export function SettingsPage() {
             role="tab"
             aria-selected={activeTab === 'benchmarks'}
             onClick={() => setActiveTab('benchmarks')}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'benchmarks'
-                ? 'bg-white dark:bg-[#0F131E] text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-[#5865f2] text-white'
+                : 'text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white'
             }`}
           >
             <Gauge className="h-3.5 w-3.5" />
@@ -166,204 +159,307 @@ export function SettingsPage() {
         <ModelBenchmarkTab />
       ) : (
         <>
-      {/* Appearance */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F131E] p-6 space-y-4">
-        <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-          Appearance
-        </h2>
-        <div className="grid grid-cols-2 gap-3 max-w-sm">
-          {(['dark', 'light'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => handleTheme(mode)}
-              className={`rounded-xl border py-3 px-4 text-sm font-semibold capitalize transition-colors cursor-pointer ${
-                theme === mode
-                  ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-cyan-400'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              {mode} Mode
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* API & Provider Configuration */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F131E] p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <KeyRound className="h-5 w-5 text-blue-500 mt-0.5 shrink-0" />
-            <div>
-              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-                API Configuration
-              </h2>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Connect your own OpenAI, Anthropic, or OpenAI-compatible endpoint. Keys stay encrypted on the server for your account only.
-              </p>
+          {/* Profile & Account Info */}
+          <div className={`${CARD_CLS} space-y-4`}>
+            <div className="flex items-center gap-2 text-[#11141c] dark:text-white">
+              <User className="h-4 w-4 text-[#5865f2] dark:text-[#7986ff]" />
+              <h2 className="font-display text-lg font-semibold">Profile &amp; Account</h2>
             </div>
-          </div>
 
-          {profile ? (
-            <button
-              type="button"
-              onClick={() => {
-                setApiMsg(null);
-                setApiModalOpen(true);
-              }}
-              className="inline-flex items-center gap-2 rounded-xl oa-gradient-bg px-4 py-2 text-xs font-semibold text-white hover:opacity-95 transition-opacity shrink-0 cursor-pointer"
-            >
-              <Settings2 className="h-3.5 w-3.5" />
-              <span>Configure APIs</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => navigate('/login')}
-              className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
-            >
-              Sign in to configure
-            </button>
-          )}
-        </div>
-
-        {profile && (
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#07090F]/70 px-4 py-3 text-xs">
-            <div>
-              <span className="text-slate-500 dark:text-slate-400">Active: </span>
-              <span className="font-semibold text-slate-900 dark:text-white">
-                {activeProviderLabel}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 dark:text-slate-400">Custom providers enabled: </span>
-              <span className="font-semibold text-slate-900 dark:text-white">
-                {enabledCount} / 3
-              </span>
-            </div>
-          </div>
-        )}
-
-        {apiMsg && (
-          <p className="text-xs rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-3 py-2">
-            {apiMsg}
-          </p>
-        )}
-      </div>
-
-      {/* Privacy & Data Safety */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F131E] p-6 space-y-4">
-        <div className="flex items-start gap-3">
-          <ShieldCheck className="h-5 w-5 text-emerald-500 mt-0.5 shrink-0" />
-          <div>
-            <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-              Privacy &amp; Data Safety
-            </h2>
-            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Your password is stored strictly as a salted hash, conversations are isolated per account, and public reviews never display your email address.
-            </p>
-          </div>
-        </div>
-
-        {profile ? (
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={() => void handleExportData()}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>{exporting ? 'Exporting...' : 'Download My Data (JSON)'}</span>
-            </button>
-
-            {!confirmClearChats ? (
-              <button
-                type="button"
-                onClick={() => setConfirmClearChats(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-red-500/40 px-4 py-2 text-xs font-semibold text-red-500 hover:bg-red-500/10 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Clear All My Chats</span>
-              </button>
+            {profile ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <UserAvatar
+                    src={profile.avatarUrl}
+                    initials={profile.initials}
+                    alt={profile.displayName}
+                    size="md"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#11141c] dark:text-white truncate">
+                      {profile.displayName}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-[#9298a8] truncate">
+                      @{profile.username} · {profile.email}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-[#9298a8] tabular-nums">
+                      Plan: <span className="capitalize font-medium text-[#5865f2] dark:text-[#7986ff]">{profile.plan}</span> · Joined {formatRecordDate(profile.createdAt)} · {profile.totalMessages || 0} messages
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/profile')}
+                    className="rounded-xl border border-slate-300 dark:border-white/[0.1] px-3.5 py-2 text-xs font-semibold text-[#11141c] dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    Edit Profile
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogout()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/35 px-3.5 py-2 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>Logout</span>
+                  </button>
+                </div>
+              </div>
             ) : (
-              <div className="inline-flex items-center gap-2">
+              <div className="flex items-center justify-between gap-4">
+                <p className="text-sm text-slate-600 dark:text-[#9298a8]">
+                  Sign in to sync your profile, conversations, and preferences.
+                </p>
                 <button
                   type="button"
-                  disabled={clearing}
-                  onClick={() => void handleClearAllChats()}
-                  className="rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                  onClick={() => navigate('/login')}
+                  className="rounded-xl oa-gradient-bg px-4 py-2 text-xs font-semibold text-white cursor-pointer"
                 >
-                  {clearing ? 'Deleting...' : 'Confirm Delete All'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmClearChats(false)}
-                  className="rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs cursor-pointer"
-                >
-                  Cancel
+                  Sign In
                 </button>
               </div>
             )}
           </div>
-        ) : (
-          <p className="text-xs text-slate-500">Sign in to download or clear your saved account data.</p>
-        )}
 
-        {privacyMsg && (
-          <p className="text-xs rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-3 py-2">
-            {privacyMsg}
-          </p>
-        )}
-      </div>
+          {/* Appearance */}
+          <div className={`${CARD_CLS} space-y-4`}>
+            <h2 className="font-display text-lg font-semibold text-[#11141c] dark:text-white">
+              Theme
+            </h2>
+            <div className="grid grid-cols-2 gap-3 max-w-sm">
+              {(['dark', 'light'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => handleTheme(mode)}
+                  className={`rounded-xl border py-2.5 px-4 text-sm font-semibold capitalize transition-colors cursor-pointer ${
+                    theme === mode
+                      ? 'border-[#5865f2] bg-[#5865f2]/15 text-[#5865f2] dark:text-[#b4bcff]'
+                      : 'border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-[#9298a8] hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  {mode} Mode
+                </button>
+              ))}
+            </div>
+          </div>
 
-      {/* Installable App */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F131E] p-6 space-y-4">
-        <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-          Install OA AI App (PWA)
-        </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          Install OA AI on desktop Chrome or mobile home screen for standalone window mode using the same account and chat history.
-        </p>
-        <PWAInstallButton variant="card" />
-      </div>
+          {/* Language & Chat Preferences */}
+          <div className={`${CARD_CLS} space-y-5`}>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-[#11141c] dark:text-white">
+                <Globe className="h-4 w-4 text-[#5865f2] dark:text-[#7986ff]" />
+                <h2 className="font-display text-lg font-semibold">Language &amp; Chat Preferences</h2>
+              </div>
+              {prefSavedMsg && (
+                <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  {prefSavedMsg}
+                </span>
+              )}
+            </div>
 
-      {/* Shortcuts */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F131E] p-6 flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={() => navigate('/profile')}
-          className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          Manage Profile
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('/pricing')}
-          className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          Subscription Plans
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('/plugins')}
-          className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          Plugin Center
-        </button>
-      </div>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-[#9298a8]">
+                Preferred Response Language
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {(
+                  [
+                    { id: 'auto', label: 'Auto Match' },
+                    { id: 'en', label: 'English' },
+                    { id: 'hi', label: 'Hindi (हिंदी)' },
+                    { id: 'hinglish', label: 'Hinglish' },
+                  ] as Array<{ id: PreferredLanguage; label: string }>
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => updatePref('language', item.id)}
+                    className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      prefs.language === item.id
+                        ? 'border-[#5865f2] bg-[#5865f2]/15 text-[#5865f2] dark:text-[#b4bcff]'
+                        : 'border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-[#9298a8] hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-[#9298a8]">
+                Default Chat Mode
+              </p>
+              <div className="grid grid-cols-2 gap-2.5 max-w-md">
+                {(
+                  [
+                    { id: 'chat', label: 'Normal Chat', icon: MessageSquare },
+                    { id: 'coding', label: 'Coding Assistant', icon: Code2 },
+                  ] as Array<{ id: ChatMode; label: string; icon: typeof MessageSquare }>
+                ).map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => updatePref('defaultChatMode', item.id)}
+                      className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        prefs.defaultChatMode === item.id
+                          ? 'border-[#5865f2] bg-[#5865f2]/15 text-[#5865f2] dark:text-[#b4bcff]'
+                          : 'border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-[#9298a8] hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-3">
+              <label className="flex items-center justify-between gap-4 cursor-pointer">
+                <div>
+                  <p className="text-sm font-medium text-[#11141c] dark:text-white">
+                    Auto-scroll to latest message
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-[#9298a8]">
+                    Pauses automatically if you scroll up during long code replies.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.autoScroll}
+                  onChange={(e) => updatePref('autoScroll', e.target.checked)}
+                  className="h-4 w-4 accent-[#5865f2] cursor-pointer"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-4 cursor-pointer">
+                <div>
+                  <p className="text-sm font-medium text-[#11141c] dark:text-white">
+                    Auto-read AI replies aloud
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-[#9298a8]">
+                    Uses speech playback automatically when a new reply finishes.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.autoReadReplies}
+                  onChange={(e) => updatePref('autoReadReplies', e.target.checked)}
+                  className="h-4 w-4 accent-[#5865f2] cursor-pointer"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Privacy & Data Safety */}
+          <div className={`${CARD_CLS} space-y-4`}>
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="h-5 w-5 text-emerald-500 mt-0.5 shrink-0" />
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#11141c] dark:text-white">
+                  Privacy &amp; Data Safety
+                </h2>
+                <p className="mt-1 text-xs text-slate-600 dark:text-[#9298a8] leading-relaxed">
+                  Passwords are stored strictly as salted PBKDF2-SHA256 hashes, conversations are private per account, and AI API keys stay strictly on the server.
+                </p>
+              </div>
+            </div>
+
+            {profile ? (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => void handleExportData()}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-white/[0.1] px-4 py-2 text-xs font-semibold text-[#11141c] dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-50 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{exporting ? 'Exporting...' : 'Download My Data (JSON)'}</span>
+                </button>
+
+                {!confirmClearChats ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearChats(true)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-red-500/40 px-4 py-2 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Clear All My Chats</span>
+                  </button>
+                ) : (
+                  <div className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={clearing}
+                      onClick={() => void handleClearAllChats()}
+                      className="rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      {clearing ? 'Deleting...' : 'Confirm Delete All'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearChats(false)}
+                      className="rounded-xl border border-slate-300 dark:border-white/[0.1] px-3 py-2 text-xs text-[#11141c] dark:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-[#9298a8]">
+                Sign in to download or clear your saved account data.
+              </p>
+            )}
+
+            {privacyMsg && (
+              <p className="text-xs rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 px-3 py-2">
+                {privacyMsg}
+              </p>
+            )}
+          </div>
+
+          {/* Installable App */}
+          <div className={`${CARD_CLS} space-y-4`}>
+            <h2 className="font-display text-lg font-semibold text-[#11141c] dark:text-white">
+              Install OA AI App (PWA)
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-[#9298a8]">
+              Install OA AI on desktop Chrome or mobile home screen for standalone window mode using the same account and chat history.
+            </p>
+            <PWAInstallButton variant="card" />
+          </div>
+
+          {/* Shortcuts */}
+          <div className={`${CARD_CLS} flex flex-wrap gap-3`}>
+            <button
+              type="button"
+              onClick={() => navigate('/chat')}
+              className="rounded-xl border border-slate-300 dark:border-white/[0.1] px-4 py-2 text-sm font-medium text-[#11141c] dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+            >
+              Open Chat
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/pricing')}
+              className="rounded-xl border border-slate-300 dark:border-white/[0.1] px-4 py-2 text-sm font-medium text-[#11141c] dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+            >
+              Subscription Plans
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/plugins')}
+              className="rounded-xl border border-slate-300 dark:border-white/[0.1] px-4 py-2 text-sm font-medium text-[#11141c] dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+            >
+              Plugin Center
+            </button>
+          </div>
         </>
       )}
-
-      <ApiConfigModal
-        open={apiModalOpen}
-        initialConfig={aiConfig}
-        onClose={() => setApiModalOpen(false)}
-        onSaved={(next) => {
-          setAiConfig(next);
-          setApiMsg('API configuration saved securely.');
-        }}
-      />
     </div>
   );
 }

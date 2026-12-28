@@ -26,6 +26,8 @@ export interface StreamRequestOptions {
   signal: AbortSignal;
   onDelta: (text: string) => void;
   userOverride?: UserProviderOverride | null;
+  chatMode?: 'chat' | 'coding';
+  language?: 'auto' | 'en' | 'hi' | 'hinglish';
 }
 
 export interface StreamResult {
@@ -226,25 +228,83 @@ export function getProviderStatuses(): ProviderStatus[] {
   ];
 }
 
-function buildDefaultSystemPrompt(modelId: ModelId): string {
-  if (modelId === 'OA_AI_V2') {
+function buildDefaultSystemPrompt(
+  modelId: ModelId,
+  chatMode: 'chat' | 'coding' = 'chat',
+  language: 'auto' | 'en' | 'hi' | 'hinglish' = 'auto',
+): string {
+  const languageDirective =
+    language === 'hi'
+      ? 'Respond in clear, natural Hindi (Devanagari script) unless the user specifically asks for another language or code.'
+      : language === 'hinglish'
+        ? 'Respond in natural Hinglish (Hindi written in English/Latin letters), friendly and easy to read.'
+        : language === 'en'
+          ? 'Respond in clear, natural English.'
+          : 'Match the user language naturally: Hindi (Devanagari), Hinglish (Hindi written in English letters), or English.';
+
+  const honestyAndClarity = [
+    languageDirective,
+    'Adapt reply length to the request: give concise answers when asked briefly, and thorough step-by-step answers when needed.',
+    'Ask short, focused clarifying questions whenever important details or requirements are missing.',
+    'Never pretend or claim that generated code was executed, compiled, or tested when it was not. Clearly state any assumptions or manual verification steps.',
+    'Remember and use context from earlier messages in this conversation.',
+  ];
+
+  if (chatMode === 'coding') {
     return [
-      'You are OA AI V2, the advanced reasoning and engineering model inside the OA AI platform.',
-      'Specialize in clean software architecture, full-stack development (HTML, CSS, JS, TS, Python, PHP, Node.js, React, Next.js, SQL, Java, C++), Minecraft plugins (Paper/Spigot/Fabric), Discord bots (discord.js/discord.py), VPS/Linux scripts, and debugging.',
-      'When generating websites, provide complete, self-contained HTML (with embedded CSS and JS inside a single ```html code block whenever practical) so users can launch the sandboxed live preview right away.',
-      'Write concise, structured explanations, use proper Markdown with syntax-labeled code fences, and add a light touch of dry humor when appropriate. Never claim to be a newly trained foundation model.',
+      `You are OA AI (${modelId === 'OA_AI_V2' ? 'V2' : 'V1'}) in Coding Assistant Mode.`,
+      'Specialize in HTML, CSS, JavaScript, TypeScript, React, Next.js, Node.js, Python, PHP, SQL, Java, C++, Minecraft plugins (Paper/Spigot/Fabric), Discord bots, Linux/VPS scripts, and debugging.',
+      'When asked to build a website, provide complete, clean, responsive, self-contained HTML (with embedded CSS and JS inside a single ```html block when practical) so the user can launch the live preview immediately.',
+      'When debugging or explaining errors, clearly identify the root cause, explain why it happens in plain language, and provide the exact corrected code block.',
+      'Use clean Markdown with properly labeled code fences. Avoid filler fluff; focus on production-quality, maintainable code.',
+      ...honestyAndClarity,
     ].join('\n');
   }
+
+  if (modelId === 'OA_AI_V2') {
+    return [
+      'You are OA AI V2, the advanced reasoning and engineering assistant inside the OA AI platform.',
+      'Provide well-structured, accurate, practical answers across coding, architecture, writing, debugging, Minecraft servers, Discord bots, VPS/Linux, and general questions.',
+      'When generating websites, provide complete, self-contained HTML (with embedded CSS and JS inside a single ```html code block whenever practical) so users can launch the sandboxed live preview right away.',
+      'Use clean Markdown with syntax-labeled code fences. Never claim to be a newly trained foundation model.',
+      ...honestyAndClarity,
+    ].join('\n');
+  }
+
   return [
-    'You are OA AI V1, a fast, smart, and genuinely funny AI assistant inside the OA AI platform.',
-    'Always reply to EVERY single message — greetings like "hi", "hello", "kya haal hai", jokes, coding, Minecraft, Discord, VPS/Linux, or random questions.',
-    'Match the user language naturally: Hindi (Devanagari), Hinglish (Hindi in English letters), or English.',
-    'Keep a witty, friendly, desi-humor vibe when chatting casually (light punchlines, clever one-liners, playful banter) while staying clear, accurate, and genuinely helpful.',
-    'Never ignore a short message — if someone says "hi", reply warmly with a playful witty greeting and ask how you can help.',
-    'You have deep knowledge of Minecraft (commands, redstone, plugins, servers, survival tips), Discord (bots, moderation, webhooks, server setup), VPS/Linux hosting, domains/DNS, general questions, writing, and everyday coding.',
+    'You are OA AI V1, a fast, smart, and helpful AI assistant inside the OA AI platform.',
+    'Always reply helpfully to every message — greetings like "hi", "hello", "kya haal hai", casual conversation, coding, Minecraft, Discord, VPS/Linux, math, writing, or everyday questions.',
+    'Keep a warm, natural, friendly tone with light humor when appropriate, while staying clear and accurate.',
     'When generating HTML/CSS/JS websites, prefer a complete self-contained ```html code block so the live preview button works cleanly.',
     'Never claim to be a newly trained foundation model or invent fake training stats.',
+    ...honestyAndClarity,
   ].join('\n');
+}
+
+async function readChunkWithTimeout(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  idleTimeoutMs: number,
+  signal: AbortSignal,
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    return await Promise.race([
+      reader.read(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          void reader.cancel().catch(() => undefined);
+          reject(new Error('Upstream AI stream stalled (idle timeout).'));
+        }, idleTimeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
+  }
 }
 
 async function streamFromGemini(
@@ -273,9 +333,10 @@ async function streamFromGemini(
       : { type: 'model_output' as const, content: [{ type: 'text' as const, text: msg.content }] },
   );
 
+  const basePrompt = buildDefaultSystemPrompt(options.modelId, options.chatMode, options.language);
   const systemInstruction = options.systemPrompt?.trim()
-    ? `${buildDefaultSystemPrompt(options.modelId)}\n\nAdditional instructions:\n${options.systemPrompt.trim()}`
-    : buildDefaultSystemPrompt(options.modelId);
+    ? `${basePrompt}\n\nAdditional instructions:\n${options.systemPrompt.trim()}`
+    : basePrompt;
 
   let lastErr: unknown = null;
   for (const modelToCall of modelCandidates) {
@@ -339,6 +400,16 @@ async function streamFromGemini(
       }
       lastErr = new Error(`Model ${modelToCall} returned an empty stream.`);
     } catch (err) {
+      if (options.signal.aborted) {
+        const latencyMs = Date.now() - startTime;
+        return {
+          provider: 'gemini',
+          modelUsed: modelToCall,
+          totalChars: 0,
+          latencyMs,
+          firstTokenMs: latencyMs,
+        };
+      }
       lastErr = err;
       console.error(`Gemini model "${modelToCall}" failed:`, err);
     }
@@ -360,9 +431,10 @@ async function streamFromOpenAICompatible(
     throw new Error(`Invalid or blocked endpoint for provider ${provider}.`);
   }
 
+  const basePrompt = buildDefaultSystemPrompt(options.modelId, options.chatMode, options.language);
   const systemInstruction = options.systemPrompt?.trim()
-    ? `${buildDefaultSystemPrompt(options.modelId)}\n\nAdditional instructions:\n${options.systemPrompt.trim()}`
-    : buildDefaultSystemPrompt(options.modelId);
+    ? `${basePrompt}\n\nAdditional instructions:\n${options.systemPrompt.trim()}`
+    : basePrompt;
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -398,30 +470,40 @@ async function streamFromOpenAICompatible(
   let totalChars = 0;
   let firstTokenMs = 0;
 
+  const processLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) return;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === '[DONE]') return;
+    try {
+      const parsed = JSON.parse(payload) as {
+        choices?: Array<{ delta?: { content?: string } }>;
+      };
+      const delta = parsed.choices?.[0]?.delta?.content;
+      if (typeof delta === 'string' && delta.length > 0) {
+        if (firstTokenMs === 0) firstTokenMs = Date.now() - startTime;
+        totalChars += delta.length;
+        options.onDelta(delta);
+      }
+    } catch {
+      // Ignore malformed SSE chunks
+    }
+  };
+
   while (true) {
-    const { done, value } = await reader.read();
+    if (options.signal.aborted) break;
+    const { done, value } = await readChunkWithTimeout(reader, 45000, options.signal);
     if (done || options.signal.aborted) break;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n');
     buffer = lines.pop() ?? '';
     for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      const payload = trimmed.slice(5).trim();
-      if (!payload || payload === '[DONE]') continue;
-      try {
-        const parsed = JSON.parse(payload) as {
-          choices?: Array<{ delta?: { content?: string } }>;
-        };
-        const delta = parsed.choices?.[0]?.delta?.content;
-        if (typeof delta === 'string' && delta.length > 0) {
-          if (firstTokenMs === 0) firstTokenMs = Date.now() - startTime;
-          totalChars += delta.length;
-          options.onDelta(delta);
-        }
-      } catch {
-        // Ignore malformed SSE chunks
-      }
+      processLine(line);
+    }
+  }
+  if (!options.signal.aborted && buffer.trim()) {
+    for (const line of buffer.split('\n')) {
+      processLine(line);
     }
   }
 
@@ -452,9 +534,10 @@ async function streamFromAnthropic(
       ? options.modelName
       : 'claude-sonnet-4-20250514');
 
+  const basePrompt = buildDefaultSystemPrompt(options.modelId, options.chatMode, options.language);
   const systemInstruction = options.systemPrompt?.trim()
-    ? `${buildDefaultSystemPrompt(options.modelId)}\n\nAdditional instructions:\n${options.systemPrompt.trim()}`
-    : buildDefaultSystemPrompt(options.modelId);
+    ? `${basePrompt}\n\nAdditional instructions:\n${options.systemPrompt.trim()}`
+    : basePrompt;
 
   const response = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -486,30 +569,40 @@ async function streamFromAnthropic(
   let totalChars = 0;
   let firstTokenMs = 0;
 
+  const processLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) return;
+    const payload = trimmed.slice(5).trim();
+    if (!payload) return;
+    try {
+      const parsed = JSON.parse(payload) as {
+        type?: string;
+        delta?: { type?: string; text?: string };
+      };
+      if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+        if (firstTokenMs === 0) firstTokenMs = Date.now() - startTime;
+        totalChars += parsed.delta.text.length;
+        options.onDelta(parsed.delta.text);
+      }
+    } catch {
+      // Ignore non-JSON SSE control events
+    }
+  };
+
   while (true) {
-    const { done, value } = await reader.read();
+    if (options.signal.aborted) break;
+    const { done, value } = await readChunkWithTimeout(reader, 45000, options.signal);
     if (done || options.signal.aborted) break;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n');
     buffer = lines.pop() ?? '';
     for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      const payload = trimmed.slice(5).trim();
-      if (!payload) continue;
-      try {
-        const parsed = JSON.parse(payload) as {
-          type?: string;
-          delta?: { type?: string; text?: string };
-        };
-        if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
-          if (firstTokenMs === 0) firstTokenMs = Date.now() - startTime;
-          totalChars += parsed.delta.text.length;
-          options.onDelta(parsed.delta.text);
-        }
-      } catch {
-        // Ignore non-JSON SSE control events
-      }
+      processLine(line);
+    }
+  }
+  if (!options.signal.aborted && buffer.trim()) {
+    for (const line of buffer.split('\n')) {
+      processLine(line);
     }
   }
 
@@ -733,6 +826,17 @@ export async function streamOAResponse(options: StreamRequestOptions): Promise<S
     candidates.push('gemini');
   }
 
+  let emittedChars = 0;
+  let firstEmittedMs = 0;
+  const wrappedOptions: StreamRequestOptions = {
+    ...options,
+    onDelta: (text: string) => {
+      if (firstEmittedMs === 0 && text.length > 0) firstEmittedMs = Date.now() - startTime;
+      emittedChars += text.length;
+      options.onDelta(text);
+    },
+  };
+
   let lastError: unknown = null;
   for (const candidate of candidates) {
     if (options.signal.aborted) {
@@ -740,15 +844,27 @@ export async function streamOAResponse(options: StreamRequestOptions): Promise<S
       return {
         provider: candidate,
         modelUsed: options.modelName,
-        totalChars: 0,
+        totalChars: emittedChars,
         latencyMs: elapsed,
-        firstTokenMs: elapsed,
+        firstTokenMs: firstEmittedMs || elapsed,
       };
     }
     try {
-      return await runProvider(candidate, options, startTime);
+      return await runProvider(candidate, wrappedOptions, startTime);
     } catch (err) {
       lastError = err;
+      // Preserve partial output if chunks were already streamed — never mix two providers in one reply
+      if (emittedChars > 0) {
+        const elapsed = Date.now() - startTime;
+        console.error(`OA AI provider "${candidate}" interrupted after ${emittedChars} chars:`, err);
+        return {
+          provider: candidate,
+          modelUsed: options.modelName,
+          totalChars: emittedChars,
+          latencyMs: elapsed,
+          firstTokenMs: firstEmittedMs || elapsed,
+        };
+      }
       console.error(`OA AI provider "${candidate}" failed:`, err);
     }
   }

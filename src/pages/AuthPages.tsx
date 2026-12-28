@@ -9,10 +9,19 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { OALogo } from '../components/OALogo.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
+
+const INPUT_BASE =
+  'w-full rounded-xl border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-[#090b10] py-2.5 text-sm text-[#11141c] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#9298a8]/60 focus:outline-none focus:ring-2 focus:ring-[#5865f2]/60 focus:border-[#5865f2] disabled:opacity-60 transition-colors';
+
+const CARD_BASE =
+  'w-full max-w-md rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#151923] p-8 oa-blue-ring';
+
+const LABEL_BASE =
+  'block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-[#9298a8] mb-1.5';
 
 function getPasswordStrength(password: string): { score: number; label: string; color: string } {
   if (!password) return { score: 0, label: '', color: 'bg-slate-700' };
@@ -24,7 +33,7 @@ function getPasswordStrength(password: string): { score: number; label: string; 
   if (score <= 1) return { score: 1, label: 'Weak', color: 'bg-red-500' };
   if (score === 2) return { score: 2, label: 'Fair', color: 'bg-amber-500' };
   if (score === 3) return { score: 3, label: 'Strong', color: 'bg-emerald-500' };
-  return { score: 4, label: 'Excellent', color: 'bg-blue-500' };
+  return { score: 4, label: 'Excellent', color: 'bg-[#5865f2]' };
 }
 
 function isValidEmailFormat(value: string): boolean {
@@ -39,55 +48,66 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current || loading) return;
     setError(null);
-    if (!identifier.trim()) {
+
+    const cleanId = identifier.trim();
+    if (!cleanId) {
       setError('Please enter your email address or username.');
+      return;
+    }
+    if (cleanId.includes('@') && !isValidEmailFormat(cleanId)) {
+      setError('Please enter a valid email address.');
       return;
     }
     if (!password) {
       setError('Please enter your password.');
       return;
     }
+
+    submittingRef.current = true;
     setLoading(true);
     try {
-      await signInWithPassword(identifier.trim(), password);
+      await signInWithPassword(cleanId, password);
       navigate('/chat');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in. Please check your credentials.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to sign in. Please check your credentials and try again.',
+      );
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_55%)]">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120] p-8 oa-blue-ring">
+    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[#f4f5f9] dark:bg-[#090b10]">
+      <div className={CARD_BASE}>
         <div className="text-center">
           <div className="flex justify-center">
-            <OALogo size={42} showWordmark={false} />
+            <OALogo size={40} showWordmark={false} />
           </div>
-          <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Sign in to OA <span className="oa-gradient-text">AI</span>
+          <h1 className="mt-4 font-display text-2xl font-bold text-[#11141c] dark:text-white">
+            Sign in to OA <span className="text-[#5865f2] dark:text-[#7986ff]">AI</span>
           </h1>
-          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-            Secure session powered by PBKDF2 hashing &amp; HttpOnly cookies.
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-[#9298a8]">
+            Secure access with encrypted passwords and HttpOnly sessions.
           </p>
         </div>
 
         <form onSubmit={(e) => void handleLogin(e)} className="mt-7 space-y-4" noValidate>
           <div>
-            <label
-              htmlFor="login-identifier"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
-            >
+            <label htmlFor="login-identifier" className={LABEL_BASE}>
               Email or Username
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Mail className="pointer-events-none h-4 w-4 text-[#5865f2] dark:text-[#7986ff] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="login-identifier"
                 type="text"
@@ -97,7 +117,7 @@ export function LoginPage() {
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="you@example.com or username"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
+                className={`${INPUT_BASE} pl-10 pr-3.5`}
               />
             </div>
           </div>
@@ -106,7 +126,7 @@ export function LoginPage() {
             <div className="flex items-center justify-between mb-1.5">
               <label
                 htmlFor="login-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-[#9298a8]"
               >
                 Password
               </label>
@@ -116,13 +136,13 @@ export function LoginPage() {
                   e.preventDefault();
                   navigate('/forgot-password');
                 }}
-                className="text-xs font-medium text-blue-600 dark:text-sky-400 hover:underline"
+                className="text-xs font-medium text-[#5865f2] dark:text-[#7986ff] hover:underline"
               >
                 Forgot password?
               </a>
             </div>
             <div className="relative">
-              <Lock className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Lock className="pointer-events-none h-4 w-4 text-[#5865f2] dark:text-[#7986ff] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="login-password"
                 type={showPassword ? 'text' : 'password'}
@@ -132,13 +152,13 @@ export function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
+                className={`${INPUT_BASE} pl-10 pr-10`}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-500 cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#7986ff] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -148,7 +168,7 @@ export function LoginPage() {
           {error && (
             <p
               role="alert"
-              className="rounded-xl bg-red-500/10 border border-red-500/30 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+              className="rounded-xl bg-red-500/10 border border-red-500/30 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 leading-relaxed"
             >
               {error}
             </p>
@@ -157,19 +177,19 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl oa-gradient-bg py-2.5 text-sm font-bold hover:opacity-95 disabled:opacity-60 transition-opacity cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl oa-gradient-bg py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             <span>{loading ? 'Signing in...' : 'Sign In'}</span>
           </button>
         </form>
 
-        <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-          <ShieldCheck className="h-3.5 w-3.5 text-blue-500" />
+        <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-slate-500 dark:text-[#9298a8]">
+          <ShieldCheck className="h-3.5 w-3.5 text-[#5865f2] dark:text-[#7986ff]" />
           <span>Protected by server-verified encrypted sessions</span>
         </div>
 
-        <p className="mt-5 text-center text-sm text-slate-600 dark:text-slate-400">
+        <p className="mt-5 text-center text-sm text-slate-600 dark:text-[#9298a8]">
           New to OA AI?{' '}
           <a
             href="/register"
@@ -177,7 +197,7 @@ export function LoginPage() {
               e.preventDefault();
               navigate('/register');
             }}
-            className="font-semibold text-blue-600 dark:text-sky-400 hover:underline"
+            className="font-semibold text-[#5865f2] dark:text-[#7986ff] hover:underline"
           >
             Create an account
           </a>
@@ -197,13 +217,15 @@ export function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   const strength = getPasswordStrength(password);
 
   const handleRegister = async (e: FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current || loading) return;
     setError(null);
+
     const cleanUsername = username.trim();
     const cleanEmail = email.trim().toLowerCase();
 
@@ -228,42 +250,45 @@ export function RegisterPage() {
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     try {
       await registerAccount(cleanUsername, cleanEmail, password);
       navigate('/chat');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create account. Please try again.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to create account. Please try again.',
+      );
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_55%)]">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120] p-8 oa-blue-ring">
+    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[#f4f5f9] dark:bg-[#090b10]">
+      <div className={CARD_BASE}>
         <div className="text-center">
           <div className="flex justify-center">
-            <OALogo size={42} showWordmark={false} />
+            <OALogo size={40} showWordmark={false} />
           </div>
-          <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Create your OA <span className="oa-gradient-text">AI</span> Account
+          <h1 className="mt-4 font-display text-2xl font-bold text-[#11141c] dark:text-white">
+            Create your OA <span className="text-[#5865f2] dark:text-[#7986ff]">AI</span> Account
           </h1>
-          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-            Instant private workspace with zero external setup required.
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-[#9298a8]">
+            Private AI workspace with synced chat history and coding tools.
           </p>
         </div>
 
         <form onSubmit={(e) => void handleRegister(e)} className="mt-7 space-y-4" noValidate>
           <div>
-            <label
-              htmlFor="reg-username"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
-            >
+            <label htmlFor="reg-username" className={LABEL_BASE}>
               Username
             </label>
             <div className="relative">
-              <User className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <User className="pointer-events-none h-4 w-4 text-[#5865f2] dark:text-[#7986ff] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="reg-username"
                 type="text"
@@ -275,20 +300,17 @@ export function RegisterPage() {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="alex_dev"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
+                className={`${INPUT_BASE} pl-10 pr-3.5`}
               />
             </div>
           </div>
 
           <div>
-            <label
-              htmlFor="reg-email"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
-            >
+            <label htmlFor="reg-email" className={LABEL_BASE}>
               Email Address
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Mail className="pointer-events-none h-4 w-4 text-[#5865f2] dark:text-[#7986ff] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="reg-email"
                 type="email"
@@ -298,20 +320,17 @@ export function RegisterPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
+                className={`${INPUT_BASE} pl-10 pr-3.5`}
               />
             </div>
           </div>
 
           <div>
-            <label
-              htmlFor="reg-password"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
-            >
+            <label htmlFor="reg-password" className={LABEL_BASE}>
               Password
             </label>
             <div className="relative">
-              <Lock className="pointer-events-none h-4 w-4 text-blue-600 dark:text-sky-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Lock className="pointer-events-none h-4 w-4 text-[#5865f2] dark:text-[#7986ff] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="reg-password"
                 type={showPassword ? 'text' : 'password'}
@@ -322,13 +341,13 @@ export function RegisterPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Minimum 6 characters"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-10 pr-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
+                className={`${INPUT_BASE} pl-10 pr-10`}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-500 cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#7986ff] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -340,21 +359,20 @@ export function RegisterPage() {
                     <span
                       key={lvl}
                       className={`h-1 flex-1 rounded-full transition-colors ${
-                        lvl <= strength.score ? strength.color : 'bg-slate-300 dark:bg-slate-800'
+                        lvl <= strength.score ? strength.color : 'bg-slate-300 dark:bg-white/[0.1]'
                       }`}
                     />
                   ))}
                 </div>
-                <span className="text-[10px] font-semibold text-slate-500">{strength.label}</span>
+                <span className="text-[10px] font-semibold text-slate-500 dark:text-[#9298a8]">
+                  {strength.label}
+                </span>
               </div>
             )}
           </div>
 
           <div>
-            <label
-              htmlFor="reg-confirm-password"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
-            >
+            <label htmlFor="reg-confirm-password" className={LABEL_BASE}>
               Confirm Password
             </label>
             <input
@@ -367,14 +385,14 @@ export function RegisterPage() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Re-enter your password"
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-60"
+              className={`${INPUT_BASE} px-3.5`}
             />
           </div>
 
           {error && (
             <p
               role="alert"
-              className="rounded-xl bg-red-500/10 border border-red-500/30 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+              className="rounded-xl bg-red-500/10 border border-red-500/30 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 leading-relaxed"
             >
               {error}
             </p>
@@ -383,14 +401,14 @@ export function RegisterPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl oa-gradient-bg py-2.5 text-sm font-bold hover:opacity-95 disabled:opacity-60 transition-opacity cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl oa-gradient-bg py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             <span>{loading ? 'Creating account...' : 'Create Account'}</span>
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
+        <p className="mt-6 text-center text-sm text-slate-600 dark:text-[#9298a8]">
           Already have an account?{' '}
           <a
             href="/login"
@@ -398,7 +416,7 @@ export function RegisterPage() {
               e.preventDefault();
               navigate('/login');
             }}
-            className="font-semibold text-blue-600 dark:text-sky-400 hover:underline"
+            className="font-semibold text-[#5865f2] dark:text-[#7986ff] hover:underline"
           >
             Sign in
           </a>
@@ -422,16 +440,18 @@ export function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   const handleRequest = async (e: FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current || loading) return;
     setError(null);
     setMessage(null);
     if (!isValidEmailFormat(email)) {
       setError('Please enter a valid email address.');
       return;
     }
+    submittingRef.current = true;
     setLoading(true);
     try {
       const msg = await requestPasswordReset(email);
@@ -440,13 +460,14 @@ export function ForgotPasswordPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to request password reset.');
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleReset = async (e: FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current || loading) return;
     setError(null);
     setMessage(null);
     if (!token.trim()) {
@@ -461,6 +482,7 @@ export function ForgotPasswordPage() {
       setError('Passwords do not match.');
       return;
     }
+    submittingRef.current = true;
     setLoading(true);
     try {
       const msg = await resetPasswordWithToken(token, newPassword);
@@ -471,30 +493,31 @@ export function ForgotPasswordPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid or expired reset token.');
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_55%)]">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120] p-8 space-y-6 oa-blue-ring">
+    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-6 py-16 bg-[#f4f5f9] dark:bg-[#090b10]">
+      <div className={`${CARD_BASE} space-y-6`}>
         <div className="text-center">
           <div className="flex justify-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl oa-gradient-bg">
-              <KeyRound className="h-6 w-6" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#5865f2] text-white">
+              <KeyRound className="h-5 w-5" />
             </div>
           </div>
-          <h1 className="mt-4 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+          <h1 className="mt-4 font-display text-2xl font-bold text-[#11141c] dark:text-white">
             {step === 'request' ? 'Reset Your Password' : 'Enter Reset Token'}
           </h1>
-          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-[#9298a8]">
             {step === 'request'
               ? 'We will generate a single-use expiring reset token for your account.'
               : 'Paste your single-use token and choose a new password.'}
           </p>
         </div>
 
-        <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] p-1">
+        <div className="flex rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#090b10] p-1">
           {(['request', 'reset'] as const).map((tab) => (
             <button
               key={tab}
@@ -505,8 +528,8 @@ export function ForgotPasswordPage() {
               }}
               className={`flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 step === tab
-                  ? 'oa-gradient-bg'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                  ? 'bg-[#5865f2] text-white'
+                  : 'text-slate-500 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white'
               }`}
             >
               {tab === 'request' ? '1. Request Token' : '2. Set New Password'}
@@ -517,10 +540,7 @@ export function ForgotPasswordPage() {
         {step === 'request' ? (
           <form onSubmit={(e) => void handleRequest(e)} className="space-y-4" noValidate>
             <div>
-              <label
-                htmlFor="forgot-email"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
-              >
+              <label htmlFor="forgot-email" className={LABEL_BASE}>
                 Account Email
               </label>
               <input
@@ -531,7 +551,7 @@ export function ForgotPasswordPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                className={`${INPUT_BASE} px-3.5`}
               />
             </div>
 
@@ -550,7 +570,7 @@ export function ForgotPasswordPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl oa-gradient-bg py-2.5 text-sm font-bold disabled:opacity-60 cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl oa-gradient-bg py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{loading ? 'Sending...' : 'Request Reset Token'}</span>
@@ -559,10 +579,7 @@ export function ForgotPasswordPage() {
         ) : (
           <form onSubmit={(e) => void handleReset(e)} className="space-y-4" noValidate>
             <div>
-              <label
-                htmlFor="reset-token"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
-              >
+              <label htmlFor="reset-token" className={LABEL_BASE}>
                 Reset Token
               </label>
               <input
@@ -573,15 +590,12 @@ export function ForgotPasswordPage() {
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="Paste your 30-minute reset token"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                className={`${INPUT_BASE} px-3.5 font-mono`}
               />
             </div>
 
             <div>
-              <label
-                htmlFor="reset-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
-              >
+              <label htmlFor="reset-password" className={LABEL_BASE}>
                 New Password
               </label>
               <div className="relative">
@@ -594,13 +608,13 @@ export function ForgotPasswordPage() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Minimum 6 characters"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] pl-3.5 pr-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                  className={`${INPUT_BASE} pl-3.5 pr-10`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-500 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#7986ff] cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -608,10 +622,7 @@ export function ForgotPasswordPage() {
             </div>
 
             <div>
-              <label
-                htmlFor="reset-confirm"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5"
-              >
+              <label htmlFor="reset-confirm" className={LABEL_BASE}>
                 Confirm New Password
               </label>
               <input
@@ -623,7 +634,7 @@ export function ForgotPasswordPage() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter new password"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070B14] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                className={`${INPUT_BASE} px-3.5`}
               />
             </div>
 
@@ -642,7 +653,7 @@ export function ForgotPasswordPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl oa-gradient-bg py-2.5 text-sm font-bold disabled:opacity-60 cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl oa-gradient-bg py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{loading ? 'Updating password...' : 'Update Password'}</span>
@@ -653,7 +664,7 @@ export function ForgotPasswordPage() {
         <button
           type="button"
           onClick={() => navigate('/login')}
-          className="w-full rounded-xl border border-slate-300 dark:border-slate-200 dark:border-slate-800 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-pointer"
+          className="w-full rounded-xl border border-slate-300 dark:border-white/[0.1] py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
         >
           Back to Sign In
         </button>

@@ -1,5 +1,5 @@
 import { Check, Copy, Eye, Play, Youtube } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
@@ -8,6 +8,7 @@ import { buildPreviewDocument } from '../lib/previewUtils.ts';
 interface MarkdownMessageProps {
   content: string;
   onPreviewHtml: (html: string) => void;
+  isStreaming?: boolean;
 }
 
 function extractText(node: ReactNode): string {
@@ -36,7 +37,7 @@ function YouTubePreviewCard({ videoId }: { videoId: string }) {
   const safeUrl = `https://www.youtube.com/watch?v=${videoId}`;
 
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-blue-500/25 bg-[#0B1120]">
+    <div className="my-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#11141c]">
       {playing ? (
         <div className="aspect-video w-full">
           <iframe
@@ -51,7 +52,7 @@ function YouTubePreviewCard({ videoId }: { videoId: string }) {
         <button
           type="button"
           onClick={() => setPlaying(true)}
-          className="group relative flex w-full items-center gap-3 p-2.5 text-left hover:bg-slate-900 transition-colors cursor-pointer"
+          className="group relative flex w-full items-center gap-3 p-2.5 text-left hover:bg-[#151923] transition-colors cursor-pointer"
         >
           <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-lg bg-black">
             <img
@@ -60,19 +61,19 @@ function YouTubePreviewCard({ videoId }: { videoId: string }) {
               loading="lazy"
               className="h-full w-full object-cover opacity-85 group-hover:opacity-100 transition-opacity"
             />
-            <span className="absolute inset-0 flex items-center justify-center bg-black/30">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full oa-gradient-bg shadow">
-                <Play className="h-3.5 w-3.5 fill-current ml-0.5 text-white" />
+            <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#5865f2] text-white">
+                <Play className="h-3.5 w-3.5 fill-current ml-0.5" />
               </span>
             </span>
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-400">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#7986ff]">
               <Youtube className="h-3.5 w-3.5" />
               <span>YouTube Preview</span>
             </div>
             <p className="mt-0.5 truncate text-xs text-slate-300 font-mono">{safeUrl}</p>
-            <p className="mt-0.5 text-[11px] text-slate-500">Click to play inline</p>
+            <p className="mt-0.5 text-[11px] text-[#9298a8]">Click to play inline</p>
           </div>
         </button>
       )}
@@ -85,15 +86,18 @@ function CodeBlockHeader({
   code,
   fullMarkdown,
   onPreviewHtml,
+  disablePreview,
 }: {
   lang: string;
   code: string;
   fullMarkdown: string;
   onPreviewHtml: (html: string) => void;
+  disablePreview?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const canPreview =
-    lang === 'html' || lang === 'htm' || (lang === 'xml' && /<html|<body|<div/i.test(code));
+    !disablePreview &&
+    (lang === 'html' || lang === 'htm' || (lang === 'xml' && /<html|<body|<div/i.test(code)));
 
   const handleCopy = async () => {
     try {
@@ -106,8 +110,8 @@ function CodeBlockHeader({
   };
 
   return (
-    <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-800 bg-[#0F172A] text-xs text-slate-300">
-      <span className="font-mono uppercase tracking-wider text-[11px] text-sky-400">
+    <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-white/[0.08] bg-[#11141c] text-xs text-[#9298a8]">
+      <span className="font-mono uppercase tracking-wider text-[11px] text-[#7986ff]">
         {lang || 'code'}
       </span>
       <div className="flex items-center gap-2">
@@ -118,7 +122,7 @@ function CodeBlockHeader({
               const doc = buildPreviewDocument(fullMarkdown, code);
               if (doc) onPreviewHtml(doc);
             }}
-            className="inline-flex items-center gap-1 rounded-md bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 px-2.5 py-1 text-[11px] font-medium text-sky-300 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md bg-[#5865f2]/15 hover:bg-[#5865f2]/25 border border-[#5865f2]/40 px-2.5 py-1 text-[11px] font-medium text-[#b4bcff] transition-colors cursor-pointer"
           >
             <Eye className="h-3 w-3" />
             <span>Preview Website</span>
@@ -127,7 +131,7 @@ function CodeBlockHeader({
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded-md hover:bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-md hover:bg-white/[0.07] px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors cursor-pointer"
         >
           {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
           <span>{copied ? 'Copied' : 'Copy Code'}</span>
@@ -137,14 +141,29 @@ function CodeBlockHeader({
   );
 }
 
-export function MarkdownMessage({ content, onPreviewHtml }: MarkdownMessageProps) {
-  const youtubeIds = useMemo(() => extractYouTubeIds(content), [content]);
+const REMARK_PLUGINS = [remarkGfm];
+const REHYPE_PLUGINS_HIGHLIGHT = [rehypeHighlight];
+const EMPTY_PLUGINS: never[] = [];
+
+function MarkdownMessageBase({
+  content,
+  onPreviewHtml,
+  isStreaming = false,
+}: MarkdownMessageProps) {
+  const youtubeIds = useMemo(
+    () => (isStreaming ? [] : extractYouTubeIds(content)),
+    [content, isStreaming],
+  );
+
+  // Skip expensive highlight.js AST parsing while actively streaming large code blocks
+  // so the browser stays responsive; full syntax highlighting renders as soon as done.
+  const rehypePlugins = isStreaming ? EMPTY_PLUGINS : REHYPE_PLUGINS_HIGHLIGHT;
 
   return (
-    <div className="prose-oa text-[15px] text-slate-800 dark:text-slate-100 break-words">
+    <div className="prose-oa text-[15px] text-slate-800 dark:text-[#eef0f6] break-words">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeHighlight]}
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={rehypePlugins}
         components={{
           a({ href, children }) {
             const safe =
@@ -154,7 +173,7 @@ export function MarkdownMessage({ content, onPreviewHtml }: MarkdownMessageProps
                 href={safe}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-blue-600 dark:text-sky-400 underline hover:opacity-80"
+                className="text-[#5865f2] dark:text-[#7986ff] underline underline-offset-2 hover:opacity-80"
               >
                 {children}
               </a>
@@ -164,8 +183,9 @@ export function MarkdownMessage({ content, onPreviewHtml }: MarkdownMessageProps
             let lang = 'code';
             let rawCode = '';
             if (children && typeof children === 'object' && 'props' in children) {
-              const codeProps = (children as { props?: { className?: string; children?: ReactNode } })
-                .props;
+              const codeProps = (
+                children as { props?: { className?: string; children?: ReactNode } }
+              ).props;
               const match = codeProps?.className?.match(/language-([a-zA-Z0-9_+-]+)/);
               if (match) lang = match[1].toLowerCase();
               rawCode = extractText(codeProps?.children).replace(/\n$/, '');
@@ -180,6 +200,7 @@ export function MarkdownMessage({ content, onPreviewHtml }: MarkdownMessageProps
                   code={rawCode}
                   fullMarkdown={content}
                   onPreviewHtml={onPreviewHtml}
+                  disablePreview={isStreaming}
                 />
                 {children}
               </pre>
@@ -200,3 +221,5 @@ export function MarkdownMessage({ content, onPreviewHtml }: MarkdownMessageProps
     </div>
   );
 }
+
+export const MarkdownMessage = memo(MarkdownMessageBase);

@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { apiFetch, getAuthToken, setAuthToken } from '../lib/api.ts';
+import { ApiError, apiFetch, getAuthToken, setAuthToken } from '../lib/api.ts';
 import {
   DEFAULT_MODEL_CONFIGS,
   DEFAULT_PLANS,
@@ -108,9 +108,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthToken(null);
         applyUser(null);
       }
-    } catch {
-      setAuthToken(null);
-      applyUser(null);
+    } catch (err) {
+      // Clear session only when the server explicitly rejects it (401/403).
+      // Transient network hiccups or timeouts should not sign the user out.
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setAuthToken(null);
+        applyUser(null);
+      }
     }
   }, [applyUser]);
 
@@ -124,11 +128,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithPassword = useCallback(
     async (identifier: string, password: string) => {
-      const data = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/login', {
+      const data = await apiFetch<{ token?: string; user: UserProfile }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ identifier: identifier.trim(), password }),
       });
-      setAuthToken(data.token);
+      setAuthToken(data.token || null);
       applyUser(data.user);
       await refreshCatalog();
     },
@@ -137,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const registerAccount = useCallback(
     async (username: string, email: string, password: string) => {
-      const data = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/register', {
+      const data = await apiFetch<{ token?: string; user: UserProfile }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({
           username: username.trim(),
@@ -145,7 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           password,
         }),
       });
-      setAuthToken(data.token);
+      setAuthToken(data.token || null);
       applyUser(data.user);
       await refreshCatalog();
     },
@@ -154,7 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const completeAdminSetup = useCallback(
     async (username: string, email: string, password: string) => {
-      const data = await apiFetch<{ token: string; user: UserProfile }>('/api/admin/setup', {
+      const data = await apiFetch<{ token?: string; user: UserProfile }>('/api/admin/setup', {
         method: 'POST',
         body: JSON.stringify({
           username: username.trim(),
@@ -162,7 +166,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           password,
         }),
       });
-      setAuthToken(data.token);
+      setAuthToken(data.token || null);
       applyUser(data.user);
       await refreshCatalog();
     },

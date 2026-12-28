@@ -273,7 +273,7 @@ export class LocalKnowledgeEngine implements ModelInferenceAdapter {
       return {
         text: hi
           ? 'Main **OA AI** hoon — aapka apna AI workspace! Jab external API key ya self-hosted LLM connect nahi hota, tab main built-in **Local Knowledge Engine** se fast greetings, math, FAQ aur tech tips deta hoon.'
-          : 'I am **OA AI**. Right now this reply came from the built-in **Local Knowledge Engine** (zero external API keys required) for greetings, math, FAQs, and developer tips. Connect a self-hosted model or optional API key in **Settings → API Configuration** anytime for full open-ended LLM responses.',
+          : 'I am **OA AI**. Right now this reply came from the built-in **Local Knowledge Engine** (zero external API keys required) for greetings, math, FAQs, and developer tips.',
         engine: 'local_faq',
         modelUsed: this.id,
       };
@@ -312,8 +312,8 @@ export class LocalKnowledgeEngine implements ModelInferenceAdapter {
 
     return {
       text: hi
-        ? `Main abhi **OA AI Local Engine** (zero-API mode) pe chal raha hoon — ye ek lightweight rule-based & knowledge helper hai, full LLM nahi.\n\nAap mujhse try kar sakte ho:\n- **Math:** \`(45 * 12) + 80\`\n- **Tech FAQ:** HTML/CSS, JavaScript, Python, Node.js, Discord.js, Minecraft, VPS/Linux, DNS\n- **Fun:** \`koi joke sunao\`\n\nDeep coding ya open-ended answers ke liye **Settings → API Configuration** se apna AI provider ya self-hosted model connect karein.${contextNote}`
-        : `I'm currently responding via the **OA AI Local Engine** (zero-API mode), which is a lightweight local helper—not a full language model.\n\nI can help right now with:\n- **Math:** e.g. \`(45 * 12) + 80\`\n- **Tech FAQs:** HTML/CSS, JavaScript, Python, Node.js, Discord.js, Minecraft, VPS/Linux, DNS\n- **Casual & Jokes:** greetings or *"tell me a joke"*\n\nFor advanced coding and open-ended reasoning, configure a self-hosted model endpoint or optional API key in **Settings → API Configuration**.${contextNote}`,
+        ? `Main abhi **OA AI Local Engine** (zero-API mode) pe chal raha hoon — ye ek lightweight rule-based & knowledge helper hai, full LLM nahi.\n\nAap mujhse try kar sakte ho:\n- **Math:** \`(45 * 12) + 80\`\n- **Tech FAQ:** HTML/CSS, JavaScript, Python, Node.js, Discord.js, Minecraft, VPS/Linux, DNS\n- **Fun:** \`koi joke sunao\`${contextNote}`
+        : `I'm currently responding via the **OA AI Local Engine** (zero-API mode), which is a lightweight local helper—not a full language model.\n\nI can help right now with:\n- **Math:** e.g. \`(45 * 12) + 80\`\n- **Tech FAQs:** HTML/CSS, JavaScript, Python, Node.js, Discord.js, Minecraft, VPS/Linux, DNS\n- **Casual & Jokes:** greetings or *"tell me a joke"*${contextNote}`,
       engine: 'local_fallback',
       modelUsed: this.id,
     };

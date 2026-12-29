@@ -1,8 +1,11 @@
 import {
+  ArrowUp,
   ImagePlus,
+  Languages,
   Loader2,
   Mic,
   Paperclip,
+  Plus,
   Send,
   Square,
   Volume2,
@@ -78,7 +81,6 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
   function ChatComposer(
     {
       conversationKey,
-      chatMode,
       isStreaming,
       voiceLang,
       autoSpeakReplies,
@@ -98,16 +100,48 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
     );
     const [mediaAttachments, setMediaAttachments] = useState<ChatAttachment[]>([]);
     const [uploadingImage, setUploadingImage] = useState(false);
+    const [attachMenuOpen, setAttachMenuOpen] = useState(false);
     const [voiceState, setVoiceState] = useState<VoiceState | null>(null);
     const [autoSendVoice, setAutoSendVoice] = useState(false);
+    const [isTouchDevice, setIsTouchDevice] = useState(() => {
+      if (typeof window === 'undefined' || !window.matchMedia) return false;
+      return window.matchMedia('(pointer: coarse)').matches;
+    });
 
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const imageInputRef = useRef<HTMLInputElement | null>(null);
+    const attachMenuRef = useRef<HTMLDivElement | null>(null);
     const voiceControlsRef = useRef<VoiceControls | null>(null);
     const prevKeyRef = useRef(conversationKey);
 
-    // Load per-conversation draft when switching chats
+    useEffect(() => {
+      if (typeof window === 'undefined' || !window.matchMedia) return;
+      const mq = window.matchMedia('(pointer: coarse)');
+      const onChange = (ev: MediaQueryListEvent) => setIsTouchDevice(ev.matches);
+      setIsTouchDevice(mq.matches);
+      mq.addEventListener?.('change', onChange);
+      return () => mq.removeEventListener?.('change', onChange);
+    }, []);
+
+    useEffect(() => {
+      if (!attachMenuOpen) return;
+      const onOutside = (e: MouseEvent) => {
+        if (attachMenuRef.current && !attachMenuRef.current.contains(e.target as Node)) {
+          setAttachMenuOpen(false);
+        }
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') setAttachMenuOpen(false);
+      };
+      document.addEventListener('mousedown', onOutside);
+      document.addEventListener('keydown', onKey);
+      return () => {
+        document.removeEventListener('mousedown', onOutside);
+        document.removeEventListener('keydown', onKey);
+      };
+    }, [attachMenuOpen]);
+
     useEffect(() => {
       if (prevKeyRef.current !== conversationKey) {
         prevKeyRef.current = conversationKey;
@@ -115,17 +149,15 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
       }
     }, [conversationKey]);
 
-    // Save unsent text draft safely in sessionStorage so refreshes never lose typed prompts
     useEffect(() => {
       writeDraft(conversationKey, input);
     }, [conversationKey, input]);
 
-    // Auto-resize textarea height cleanly up to 160px
     useEffect(() => {
       const el = textareaRef.current;
       if (!el) return;
       el.style.height = 'auto';
-      el.style.height = `${Math.min(160, Math.max(38, el.scrollHeight))}px`;
+      el.style.height = `${Math.min(156, Math.max(24, el.scrollHeight))}px`;
     }, [input]);
 
     useImperativeHandle(
@@ -169,10 +201,10 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
 
     const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
+      e.target.value = '';
       if (!file) return;
       if (file.size > 150_000) {
         onError('Attached text or code file must be under 150 KB.');
-        e.target.value = '';
         return;
       }
       const reader = new FileReader();
@@ -182,7 +214,6 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
       };
       reader.onerror = () => onError('Unable to read the selected file.');
       reader.readAsText(file);
-      e.target.value = '';
     };
 
     const handleImageChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -252,6 +283,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
       if (isStreaming || uploadingImage) return;
       const trimmed = input.trim();
       if (!trimmed && !textAttachment && mediaAttachments.length === 0) return;
+      setAttachMenuOpen(false);
       onSend({
         text: trimmed || (mediaAttachments.length > 0 ? 'Analyze the attached image(s).' : ''),
         textAttachment,
@@ -269,15 +301,15 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
       (Boolean(input.trim()) || Boolean(textAttachment) || mediaAttachments.length > 0);
 
     return (
-      <div className="shrink-0 bg-gradient-to-t from-[#f4f5f9] via-[#f4f5f9] to-[#f4f5f9]/0 dark:from-[#090b10] dark:via-[#090b10] dark:to-[#090b10]/0 px-3 sm:px-6 pt-2 pb-4">
-        <form onSubmit={handleFormSubmit} className="mx-auto max-w-3xl space-y-2">
+      <div className="shrink-0 px-3 sm:px-6 pt-2 pb-[max(0.95rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#f4f5f9] via-[#f4f5f9]/95 to-transparent dark:from-[var(--oa-chat-bg)] dark:via-[var(--oa-chat-bg)]/95 dark:to-transparent">
+        <form onSubmit={handleFormSubmit} className="mx-auto max-w-3xl space-y-2.5">
           {/* Attachment Previews */}
           {(textAttachment || mediaAttachments.length > 0 || uploadingImage) && (
-            <div className="flex flex-wrap items-center gap-2 px-1">
+            <div className="flex flex-wrap items-center gap-2 px-1.5">
               {mediaAttachments.map((img) => (
                 <div
                   key={img.id}
-                  className="group relative h-14 w-14 overflow-hidden rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-100 dark:bg-[#141822]"
+                  className="group relative h-14 w-14 overflow-hidden rounded-2xl border border-white/[0.14] bg-[#303139] shadow-md"
                 >
                   <img src={img.url} alt={img.name} className="h-full w-full object-cover" />
                   <button
@@ -291,19 +323,19 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                 </div>
               ))}
               {uploadingImage && (
-                <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#141822] px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#5865f2]" />
+                <div className="inline-flex items-center gap-2 rounded-2xl border border-white/[0.12] bg-[#303139] px-3 py-2 text-xs text-white/90">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
                   <span>Uploading image...</span>
                 </div>
               )}
               {textAttachment && (
-                <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#141822] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200">
-                  <Paperclip className="h-3.5 w-3.5 text-[#5865f2] dark:text-[#7986ff]" />
+                <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[var(--oa-sidebar-bg)] px-3 py-1.5 text-xs text-slate-800 dark:text-white">
+                  <Paperclip className="h-3.5 w-3.5 text-indigo-400" />
                   <span className="truncate max-w-[180px]">{textAttachment.name}</span>
                   <button
                     type="button"
                     onClick={() => setTextAttachment(null)}
-                    className="p-0.5 hover:text-red-500 cursor-pointer"
+                    className="p-0.5 hover:text-red-400 cursor-pointer"
                     aria-label="Remove file attachment"
                   >
                     <X className="h-3 w-3" />
@@ -318,19 +350,19 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
             <div
               role="status"
               aria-live="polite"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#141822] px-3 py-2 text-xs shadow-sm"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[var(--oa-sidebar-bg)] px-3.5 py-2 text-xs shadow-lg"
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {voiceState.isTranscribing ? (
-                  <Loader2 className="h-3.5 w-3.5 text-[#5865f2] animate-spin shrink-0" />
+                  <Loader2 className="h-3.5 w-3.5 text-indigo-400 animate-spin shrink-0" />
                 ) : (
                   <span className="relative flex h-2.5 w-2.5 shrink-0">
                     <span className="absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75 animate-ping" />
                     <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
                   </span>
                 )}
-                <Mic className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                <span className="text-slate-700 dark:text-slate-200 truncate">
+                <Mic className="h-3.5 w-3.5 text-[#A5A6AF] shrink-0" />
+                <span className="text-slate-700 dark:text-white truncate">
                   {voiceState.isTranscribing
                     ? 'Transcribing audio...'
                     : voiceState.interimText
@@ -342,7 +374,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
               </div>
               {!voiceState.isTranscribing && (
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#9298a8]">
+                  <span className="font-mono text-[11px] tabular-nums text-[#A5A6AF]">
                     {`${Math.floor(voiceState.elapsedSec / 60)}:${String(voiceState.elapsedSec % 60).padStart(2, '0')}`}
                   </span>
                   <button
@@ -350,8 +382,8 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                     onClick={() => setAutoSendVoice((prev) => !prev)}
                     className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition-colors cursor-pointer ${
                       autoSendVoice
-                        ? 'bg-[#5865f2]/15 text-[#5865f2] dark:text-[#b4bcff] border border-[#5865f2]/35'
-                        : 'border border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-[#9298a8]'
+                        ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
+                        : 'border border-white/[0.14] text-[#A5A6AF]'
                     }`}
                   >
                     {autoSendVoice ? 'Auto-Send: ON' : 'Auto-Send'}
@@ -359,7 +391,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                   <button
                     type="button"
                     onClick={() => voiceControlsRef.current?.stopAndSend()}
-                    className="inline-flex items-center gap-1 rounded-lg oa-gradient-bg px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-[#25262B] cursor-pointer"
                   >
                     <Send className="h-3 w-3" />
                     <span>Send</span>
@@ -369,149 +401,192 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
             </div>
           )}
 
-          {/* Floating Rounded Composer Shell */}
-          <div className="rounded-2xl border border-slate-300/90 dark:border-white/[0.1] bg-white dark:bg-[#141822] shadow-lg shadow-slate-900/5 dark:shadow-black/40 px-3 py-2.5 focus-within:border-[#6366f1]/70 focus-within:ring-2 focus-within:ring-[#6366f1]/25 transition-shadow">
+          {/* Hidden File Inputs */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".txt,.md,.js,.ts,.tsx,.jsx,.html,.css,.json,.py,.java,.cpp,.sql,.php,.yml,.yaml,.sh"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            onChange={(e) => void handleImageChange(e)}
+            className="hidden"
+          />
+
+          {/* Floating Rounded Input Bar (#41434B) */}
+          <div className="relative flex items-end gap-2 rounded-[28px] border border-slate-300/90 dark:border-white/[0.1] bg-white dark:bg-[var(--oa-composer-bg)] px-2.5 py-2 shadow-xl shadow-black/15 dark:shadow-black/35 focus-within:border-indigo-400/60 focus-within:ring-2 focus-within:ring-indigo-400/20 transition-all">
+            {/* Left Plus (+) Attachments Popover Button */}
+            <div ref={attachMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setAttachMenuOpen((v) => !v)}
+                aria-label="Add attachment or voice options"
+                aria-expanded={attachMenuOpen}
+                className={`flex h-9 w-9 items-center justify-center rounded-full border border-slate-300 dark:border-white/[0.16] bg-slate-100/80 dark:bg-white/[0.06] text-slate-700 dark:text-white/95 hover:bg-slate-200 dark:hover:bg-white/[0.14] transition-all cursor-pointer ${
+                  attachMenuOpen ? 'rotate-45 dark:bg-white/[0.14]' : ''
+                }`}
+              >
+                <Plus className="h-[18px] w-[18px]" />
+              </button>
+
+              {attachMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute bottom-full left-0 mb-3 w-56 rounded-2xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[var(--oa-sidebar-bg)] shadow-2xl shadow-black/45 p-1.5 z-50"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      imageInputRef.current?.click();
+                    }}
+                    disabled={uploadingImage}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    <ImagePlus className="h-4 w-4 text-sky-400" />
+                    <span>Upload Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  >
+                    <Paperclip className="h-4 w-4 text-indigo-400" />
+                    <span>Attach Code / File</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-200 dark:border-white/[0.08]" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onToggleVoiceLang();
+                    }}
+                    disabled={
+                      isStreaming ||
+                      Boolean(voiceState?.isListening) ||
+                      Boolean(voiceState?.isTranscribing)
+                    }
+                    className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3">
+                      <Languages className="h-4 w-4 text-emerald-400" />
+                      <span>Voice Language</span>
+                    </span>
+                    <span className="text-xs font-mono text-slate-500 dark:text-[#A5A6AF]">
+                      {voiceLang === 'hi-IN' ? 'HI' : 'EN'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onToggleAutoSpeak();
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3">
+                      {autoSpeakReplies ? (
+                        <Volume2 className="h-4 w-4 text-indigo-400" />
+                      ) : (
+                        <VolumeX className="h-4 w-4 text-[#A5A6AF]" />
+                      )}
+                      <span>Auto-Read Replies</span>
+                    </span>
+                    <span className="text-xs font-medium text-slate-500 dark:text-[#A5A6AF]">
+                      {autoSpeakReplies ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Clean Textarea */}
             <textarea
               ref={textareaRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                // Never submit while IME / mobile autocorrect composition is active
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key !== 'Enter') return;
+
+                // Ctrl+Enter / Cmd+Enter always sends on any device
+                if (e.ctrlKey || e.metaKey) {
                   e.preventDefault();
                   submitCurrent();
+                  return;
                 }
+
+                // On mobile/touch screens, Enter inserts a new line so users never send by accident
+                if (isTouchDevice) return;
+
+                // On desktop, don't accidentally send while typing long or multiline messages
+                if (e.shiftKey || input.includes('\n') || input.length > 220) return;
+
+                e.preventDefault();
+                submitCurrent();
               }}
+              enterKeyHint={isTouchDevice ? 'enter' : 'send'}
               rows={1}
               placeholder={
                 voiceState?.isListening
-                  ? 'Listening... speak your message'
+                  ? 'Listening...'
                   : voiceState?.isTranscribing
-                    ? 'Transcribing voice...'
-                    : chatMode === 'coding'
-                      ? 'Describe a feature, paste an error, or build a full website...'
-                      : 'Ask OA AI anything in Hindi, English, or Hinglish...'
+                    ? 'Transcribing...'
+                    : 'Ask for something'
               }
-              className="w-full resize-none bg-transparent px-1.5 py-1 text-sm sm:text-[15px] leading-relaxed text-[#11141c] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#848b9e] focus:outline-none max-h-40"
+              className="flex-1 resize-none bg-transparent py-[7px] px-1 text-[15px] leading-[1.45] text-[#11141c] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#A5A6AF] focus:outline-none max-h-[156px]"
             />
 
-            <div className="mt-1.5 flex items-center justify-between gap-2">
-              {/* Left Action Controls */}
-              <div className="flex items-center gap-1">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".txt,.md,.js,.ts,.tsx,.jsx,.html,.css,.json,.py,.java,.cpp,.sql,.php,.yml,.yaml,.sh"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Attach text or code file (max 150 KB)"
-                  aria-label="Attach file"
-                  className="inline-flex items-center justify-center rounded-xl p-2 text-slate-500 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-                >
-                  <Paperclip className="h-4 w-4" />
-                </button>
+            {/* Right Voice + Send Arrow Button */}
+            <div className="flex items-center gap-1 shrink-0">
+              <VoiceInputButton
+                disabled={isStreaming}
+                lang={voiceLang}
+                autoSend={autoSendVoice}
+                controlsRef={voiceControlsRef}
+                onAppendText={handleVoiceText}
+                onDirectSend={onDirectVoiceSend}
+                onError={onError}
+                onStateChange={handleVoiceStateChange}
+              />
 
-                <input
-                  ref={imageInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={(e) => void handleImageChange(e)}
-                  className="hidden"
-                />
+              {isStreaming ? (
                 <button
                   type="button"
-                  onClick={() => imageInputRef.current?.click()}
-                  disabled={uploadingImage}
-                  title="Upload image (PNG, JPG, WebP, GIF)"
-                  aria-label="Upload image"
-                  className="inline-flex items-center justify-center rounded-xl p-2 text-slate-500 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-40 transition-colors cursor-pointer"
+                  onClick={onStop}
+                  aria-label="Stop generation"
+                  title="Stop generation"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-red-500 hover:bg-red-600 text-white transition-transform active:scale-95 cursor-pointer"
                 >
-                  <ImagePlus className="h-4 w-4" />
+                  <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
-
+              ) : (
                 <button
-                  type="button"
-                  onClick={onToggleVoiceLang}
-                  disabled={
-                    isStreaming ||
-                    Boolean(voiceState?.isListening) ||
-                    Boolean(voiceState?.isTranscribing)
-                  }
-                  title={`Voice language: ${voiceLang === 'hi-IN' ? 'Hindi' : 'English'} (click to switch)`}
-                  aria-label={`Switch voice language (currently ${voiceLang === 'hi-IN' ? 'Hindi' : 'English'})`}
-                  className="px-2 py-1.5 rounded-xl text-[11px] font-semibold tracking-wide text-slate-500 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-40 transition-colors cursor-pointer"
-                >
-                  {voiceLang === 'hi-IN' ? 'HI' : 'EN'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onToggleAutoSpeak}
-                  aria-pressed={autoSpeakReplies}
-                  title={
-                    autoSpeakReplies ? 'Auto-read replies: ON' : 'Auto-read replies: OFF'
-                  }
-                  aria-label={
-                    autoSpeakReplies ? 'Turn off auto-read replies' : 'Turn on auto-read replies'
-                  }
-                  className={`p-2 rounded-xl transition-colors cursor-pointer ${
-                    autoSpeakReplies
-                      ? 'bg-[#5865f2]/15 text-[#5865f2] dark:text-[#7986ff]'
-                      : 'text-slate-500 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                  type="submit"
+                  disabled={!canSend}
+                  aria-label="Send message"
+                  title={isTouchDevice ? 'Send' : 'Send (Enter / Ctrl+Enter)'}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full transition-all active:scale-95 cursor-pointer ${
+                    canSend
+                      ? 'bg-[#25262B] dark:bg-white text-white dark:text-[#25262B] hover:opacity-90'
+                      : 'border border-slate-300 dark:border-white/[0.1] bg-slate-200/70 dark:bg-white/[0.08] text-slate-400 dark:text-white/45 cursor-not-allowed'
                   }`}
                 >
-                  {autoSpeakReplies ? (
-                    <Volume2 className="h-4 w-4" />
-                  ) : (
-                    <VolumeX className="h-4 w-4" />
-                  )}
+                  <ArrowUp className="h-[18px] w-[18px] stroke-[2.2]" />
                 </button>
-              </div>
-
-              {/* Right Voice + Send/Stop */}
-              <div className="flex items-center gap-1.5">
-                <VoiceInputButton
-                  disabled={isStreaming}
-                  lang={voiceLang}
-                  autoSend={autoSendVoice}
-                  controlsRef={voiceControlsRef}
-                  onAppendText={handleVoiceText}
-                  onDirectSend={onDirectVoiceSend}
-                  onError={onError}
-                  onStateChange={handleVoiceStateChange}
-                />
-
-                {isStreaming ? (
-                  <button
-                    type="button"
-                    onClick={onStop}
-                    aria-label="Stop generation"
-                    title="Stop generation"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 hover:bg-red-700 text-white shrink-0 transition-colors cursor-pointer"
-                  >
-                    <Square className="h-3.5 w-3.5 fill-current" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={!canSend}
-                    aria-label="Send message"
-                    title="Send message (Enter)"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl oa-gradient-bg text-white disabled:opacity-35 shrink-0 transition-colors cursor-pointer"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           </div>
-
-          <p className="text-center text-[11px] text-slate-500 dark:text-[#7f8699]">
-            OA AI can make mistakes — review generated code before production use · Shift+Enter for new line
-          </p>
         </form>
       </div>
     );

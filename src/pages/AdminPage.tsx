@@ -1,6 +1,7 @@
 import { Eye, EyeOff, KeyRound, Lock, Shield, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ModelStudioPanel } from '../components/admin/ModelStudioPanel.tsx';
+import { SocialAuthButtons } from '../components/SocialAuthButtons.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
 import { apiFetch } from '../lib/api.ts';
@@ -348,167 +349,31 @@ export function AdminPage() {
   if (!isAdmin) {
     return (
       <div className="mx-auto max-w-md px-6 py-16">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F131E] p-7 space-y-6">
+        <div className="rounded-3xl border border-[var(--oa-border)] bg-[var(--oa-card-bg)] p-7 space-y-6 shadow-xl shadow-black/20">
           <div className="text-center space-y-2">
-            <div className="mx-auto h-11 w-11 rounded-xl bg-blue-600/10 text-blue-600 dark:text-cyan-400 flex items-center justify-center">
-              {setupRequired ? <Shield className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
+            <div className="mx-auto h-11 w-11 rounded-xl bg-[#5865f2]/15 text-[#5865f2] dark:text-[#7986ff] flex items-center justify-center">
+              <Lock className="h-5 w-5" />
             </div>
-            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-              {setupRequired ? 'Create Admin Account' : 'Administrator Sign In'}
+            <h1 className="font-display text-2xl font-bold text-[#11141c] dark:text-white">
+              Administrator Access
             </h1>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              {setupRequired
-                ? 'One-time setup: choose your admin username, email, and password. After this, setup locks automatically.'
-                : 'Sign in with your administrator username or email and password.'}
+            <p className="text-xs text-[var(--oa-text-muted)]">
+              Sign in with the verified administrator Google account to open the OA AI Admin Panel.
             </p>
           </div>
 
-          {profile && !setupRequired && (
+          {profile && (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
-              Signed in as <strong>{profile.username}</strong> (standard user). Enter admin credentials below to switch.
+              Signed in as <strong>{profile.email}</strong> (standard user). Please sign in with the administrator account below.
             </div>
           )}
 
-          {setupRequired ? (
-            <form onSubmit={handleAdminSetupSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Admin Username
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={gateUsername}
-                  onChange={(e) => setGateUsername(e.target.value)}
-                  placeholder="e.g. oa_owner"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#07090F] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Admin Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={gateEmail}
-                  onChange={(e) => setGateEmail(e.target.value)}
-                  placeholder="admin@example.com"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#07090F] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Admin Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={gateShowPass ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={gatePassword}
-                    onChange={(e) => setGatePassword(e.target.value)}
-                    placeholder="Minimum 6 characters"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#07090F] px-3.5 py-2.5 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setGateShowPass((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    aria-label="Toggle password visibility"
-                  >
-                    {gateShowPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Confirm Password
-                </label>
-                <input
-                  type={gateShowPass ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={gateConfirm}
-                  onChange={(e) => setGateConfirm(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#07090F] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              {gateError && (
-                <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
-                  {gateError}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={gateBusy}
-                className="w-full rounded-xl oa-gradient-bg py-2.5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50 cursor-pointer"
-              >
-                {gateBusy ? 'Creating Admin...' : 'Create Admin Account'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleAdminLoginSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Admin Username or Email
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={gateIdentifier}
-                  onChange={(e) => setGateIdentifier(e.target.value)}
-                  placeholder="Username or email"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#07090F] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={gateShowPass ? 'text' : 'password'}
-                    required
-                    value={gatePassword}
-                    onChange={(e) => setGatePassword(e.target.value)}
-                    placeholder="Enter admin password"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#07090F] px-3.5 py-2.5 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setGateShowPass((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    aria-label="Toggle password visibility"
-                  >
-                    {gateShowPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {gateError && (
-                <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
-                  {gateError}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={gateBusy}
-                className="w-full rounded-xl oa-gradient-bg py-2.5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50 cursor-pointer"
-              >
-                {gateBusy ? 'Verifying...' : 'Unlock Admin Panel'}
-              </button>
-            </form>
-          )}
+          <SocialAuthButtons onSuccess={() => navigate('/admin')} />
 
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-800 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            className="w-full rounded-xl border border-[var(--oa-border-strong)] py-2.5 text-xs font-semibold text-[var(--oa-text-muted)] hover:bg-black/[0.04] dark:hover:bg-white/[0.05] cursor-pointer"
           >
             Return Home
           </button>

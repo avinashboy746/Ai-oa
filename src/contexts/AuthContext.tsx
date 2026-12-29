@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ApiError, apiFetch, getAuthToken, setAuthToken } from '../lib/api.ts';
+import { signInWithGooglePopup, signOutFirebaseQuietly } from '../lib/firebase.ts';
 import {
   DEFAULT_MODEL_CONFIGS,
   DEFAULT_PLANS,
@@ -38,6 +39,7 @@ interface AuthContextValue {
   refreshProfile: () => Promise<void>;
   refreshCatalog: () => Promise<void>;
   signInWithPassword: (identifier: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
   registerAccount: (username: string, email: string, password: string) => Promise<void>;
   completeAdminSetup: (username: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -219,8 +221,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyUser, refreshCatalog],
   );
 
+  const signInWithGoogle = useCallback(async () => {
+    const { idToken } = await signInWithGooglePopup();
+    const data = await apiFetch<{ token?: string; user: UserProfile }>('/api/auth/firebase', {
+      method: 'POST',
+      body: JSON.stringify({ idToken }),
+    });
+    setAuthToken(data.token || null);
+    applyUser(data.user);
+    await refreshCatalog();
+  }, [applyUser, refreshCatalog]);
+
   const logout = useCallback(async () => {
-    await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+    await Promise.all([
+      apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined),
+      signOutFirebaseQuietly(),
+    ]);
     setAuthToken(null);
     applyUser(null);
   }, [applyUser]);
@@ -291,6 +307,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         refreshProfile,
         refreshCatalog,
         signInWithPassword,
+        signInWithGoogle,
         registerAccount,
         completeAdminSetup,
         logout,

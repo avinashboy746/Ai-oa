@@ -115,6 +115,7 @@ export interface DatabaseSchema {
   knowledgeDocs: Record<string, KnowledgeDoc>;
   reviews: Record<string, StoredReview>;
   sessions: Record<string, StoredSession>;
+  revokedSessions?: Record<string, string>;
   passwordResets: Record<string, StoredPasswordReset>;
   mediaFiles: Record<string, StoredMediaFile>;
 }
@@ -128,6 +129,30 @@ function ensureDataDir(): void {
 function loadSessionSecret(): string {
   const fromEnv = process.env['OA_SESSION_SECRET']?.trim();
   if (fromEnv && fromEnv.length >= 16) return fromEnv;
+
+  // On serverless platforms (Vercel), /tmp is ephemeral and NOT shared across instances.
+  // Derive a stable per-project HMAC key from existing server-side env vars so every
+  // cold-start instance verifies the same HttpOnly signed session cookies.
+  if (process.env['VERCEL']) {
+    const seed = [
+      process.env['OA_ENCRYPTION_KEY']?.trim() || '',
+      process.env['OA_ADMIN_PASSWORD']?.trim() || '',
+      process.env['GEMINI_API_KEY']?.trim() || '',
+      process.env['OPENAI_API_KEY']?.trim() || '',
+      process.env['ANTHROPIC_API_KEY']?.trim() || '',
+      process.env['VERCEL_PROJECT_ID']?.trim() || '',
+      process.env['VERCEL_URL']?.trim() || '',
+    ]
+      .filter(Boolean)
+      .join('|');
+    if (seed) {
+      return crypto
+        .createHash('sha256')
+        .update(`oa-ai-serverless-session-v1:${seed}`)
+        .digest('hex');
+    }
+  }
+
   try {
     ensureDataDir();
     if (fs.existsSync(SECRET_FILE)) {
@@ -313,31 +338,167 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(expected, derived);
 }
 
+interface SignedSessionClaims {
+  v: 2;
+  sid: string;
+  uid: string;
+  email: string;
+  username: string;
+  displayName: string;
+  initials: string;
+  plan: PlanId;
+  role: 'user' | 'admin';
+  iat: number;
+  exp: number;
+}
+
+function encodeSignedSession(claims: SignedSessionClaims): string {
+  const payload = Buffer.from(JSON.stringify(claims), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `v2.${payload}.${sig}`;
+}
+
+function decodeSignedSession(rawToken: string): SignedSessionClaims | null {
+  if (!rawToken.startsWith('v2.')) return null;
+  const parts = rawToken.split('.');
+  if (parts.length !== 3) return null;
+  const [, payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  const a = Buffer.from(sigB64);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, 'base64url').toString('utf8'),
+    ) as Partial<SignedSessionClaims>;
+    if (
+      parsed.v !== 2 ||
+      typeof parsed.sid !== 'string' ||
+      typeof parsed.uid !== 'string' ||
+      typeof parsed.email !== 'string' ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+    return {
+      v: 2,
+      sid: parsed.sid,
+      uid: parsed.uid,
+      email: parsed.email,
+      username: typeof parsed.username === 'string' ? parsed.username : 'user',
+      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'OA User',
+      initials: typeof parsed.initials === 'string' ? parsed.initials : 'OA',
+      plan: parsed.plan === 'premium' ? 'premium' : 'free',
+      role: parsed.role === 'admin' ? 'admin' : 'user',
+      iat: typeof parsed.iat === 'number' ? parsed.iat : Math.floor(Date.now() / 1000),
+      exp: parsed.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function hydrateVerifiedUser(db: DatabaseSchema, claims: SignedSessionClaims): StoredUser {
+  const existing = db.users[claims.uid];
+  if (existing) return existing;
+  // Serverless cold start (/tmp reset): re-hydrate strictly from the HMAC-verified server cookie
+  const nowIso = new Date().toISOString();
+  const hydrated: StoredUser = {
+    uid: claims.uid,
+    email: claims.email,
+    username: claims.username,
+    displayName: claims.displayName,
+    bio: '',
+    avatarUrl: '',
+    initials: claims.initials || makeInitials(claims.displayName),
+    plan: claims.plan,
+    role: claims.role,
+    status: 'active',
+    theme: 'dark',
+    totalMessages: 0,
+    dailyMessagesUsed: 0,
+    dailyResetDate: getTodayDateKey(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    passwordHash: '',
+  };
+  db.users[claims.uid] = hydrated;
+  saveDb();
+  return hydrated;
+}
+
 export function createSession(uid: string): string {
   const db = getDb();
-  const rawToken = crypto.randomBytes(32).toString('base64url');
-  const tokenHash = hashOpaqueToken(rawToken);
+  const sid = crypto.randomBytes(24).toString('base64url');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_COOKIE_TTL_MS);
+  const user = db.users[uid];
+
+  const signedToken = user
+    ? encodeSignedSession({
+        v: 2,
+        sid,
+        uid: user.uid,
+        email: user.email,
+        username: user.username,
+        displayName: user.displayName,
+        initials: user.initials || makeInitials(user.displayName),
+        plan: user.plan,
+        role: user.role,
+        iat: Math.floor(now.getTime() / 1000),
+        exp: Math.floor(expiresAt.getTime() / 1000),
+      })
+    : sid;
+
+  const tokenHash = hashOpaqueToken(signedToken);
   db.sessions[tokenHash] = {
     tokenHash,
     uid,
     createdAt: now.toISOString(),
     expiresAt: expiresAt.toISOString(),
   };
-  // Prune expired sessions lazily
+
+  // Prune expired sessions & revocation markers lazily
   const nowIso = now.toISOString();
   for (const [key, sess] of Object.entries(db.sessions)) {
     if (sess.expiresAt <= nowIso) delete db.sessions[key];
   }
+  if (db.revokedSessions) {
+    for (const [key, expIso] of Object.entries(db.revokedSessions)) {
+      if (expIso <= nowIso) delete db.revokedSessions[key];
+    }
+  }
   saveDb();
-  return rawToken;
+  return signedToken;
 }
 
 export function getUserFromSessionToken(rawToken?: string): StoredUser | null {
   if (!rawToken || typeof rawToken !== 'string' || rawToken.length < 20) return null;
+  const trimmed = rawToken.trim();
   const db = getDb();
-  const tokenHash = hashOpaqueToken(rawToken.trim());
+  const tokenHash = hashOpaqueToken(trimmed);
+
+  // Reject explicitly revoked sessions immediately
+  if (db.revokedSessions?.[tokenHash]) return null;
+
+  // 1. Check signed v2 session cookie first (works across Vercel serverless cold starts)
+  const claims = decodeSignedSession(trimmed);
+  if (claims) {
+    if (db.revokedSessions?.[hashOpaqueToken(claims.sid)]) return null;
+    const user = hydrateVerifiedUser(db, claims);
+    if (!user || user.status === 'banned') return null;
+    return user;
+  }
+
+  // 2. Fallback: legacy opaque DB session token
   const sess = db.sessions[tokenHash];
   if (!sess) return null;
   if (Date.parse(sess.expiresAt) <= Date.now()) {
@@ -352,10 +513,42 @@ export function getUserFromSessionToken(rawToken?: string): StoredUser | null {
 
 const SESSION_SLIDE_THRESHOLD_MS = 1000 * 60 * 60 * 24 * 20; // Renew when < 20 days remain
 
-export function refreshSession(rawToken?: string): { user: StoredUser; renewed: boolean } | null {
+export function refreshSession(
+  rawToken?: string,
+): { user: StoredUser; renewed: boolean; token?: string } | null {
   if (!rawToken || typeof rawToken !== 'string' || rawToken.length < 20) return null;
+  const trimmed = rawToken.trim();
   const db = getDb();
-  const tokenHash = hashOpaqueToken(rawToken.trim());
+  const tokenHash = hashOpaqueToken(trimmed);
+
+  if (db.revokedSessions?.[tokenHash]) return null;
+
+  const claims = decodeSignedSession(trimmed);
+  if (claims) {
+    if (db.revokedSessions?.[hashOpaqueToken(claims.sid)]) return null;
+    const user = hydrateVerifiedUser(db, claims);
+    if (!user || user.status === 'banned') return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const remainingMs = (claims.exp - nowSec) * 1000;
+    if (remainingMs < SESSION_SLIDE_THRESHOLD_MS) {
+      const nextToken = encodeSignedSession({
+        v: 2,
+        sid: claims.sid,
+        uid: user.uid,
+        email: user.email,
+        username: user.username,
+        displayName: user.displayName,
+        initials: user.initials || makeInitials(user.displayName),
+        plan: user.plan,
+        role: user.role,
+        iat: nowSec,
+        exp: nowSec + Math.floor(SESSION_COOKIE_TTL_MS / 1000),
+      });
+      return { user, renewed: true, token: nextToken };
+    }
+    return { user, renewed: false, token: trimmed };
+  }
+
   const sess = db.sessions[tokenHash];
   if (!sess) return null;
   const expiresMs = Date.parse(sess.expiresAt);
@@ -374,17 +567,25 @@ export function refreshSession(rawToken?: string): { user: StoredUser; renewed: 
     saveDb();
     renewed = true;
   }
-  return { user, renewed };
+  return { user, renewed, token: trimmed };
 }
 
 export function revokeSession(rawToken?: string): void {
   if (!rawToken) return;
+  const trimmed = rawToken.trim();
   const db = getDb();
-  const tokenHash = hashOpaqueToken(rawToken.trim());
+  const tokenHash = hashOpaqueToken(trimmed);
+  const expIso = new Date(Date.now() + SESSION_COOKIE_TTL_MS).toISOString();
+  if (!db.revokedSessions) db.revokedSessions = {};
+  db.revokedSessions[tokenHash] = expIso;
+  const claims = decodeSignedSession(trimmed);
+  if (claims) {
+    db.revokedSessions[hashOpaqueToken(claims.sid)] = expIso;
+  }
   if (db.sessions[tokenHash]) {
     delete db.sessions[tokenHash];
-    saveDb();
   }
+  saveDb();
 }
 
 export function revokeAllUserSessions(uid: string): void {
@@ -898,6 +1099,151 @@ export function loginAccount(
   saveDb();
 
   return { token: signSessionToken(user.uid), user: toPublicUser(user) };
+}
+
+function allocateUniqueUsername(db: DatabaseSchema, preferred: string): string {
+  const base = sanitizeUsername(preferred).slice(0, 30);
+  const exists = (candidate: string) =>
+    Object.values(db.users).some((u) => u.username.toLowerCase() === candidate.toLowerCase());
+  if (!exists(base)) return base;
+  for (let i = 0; i < 20; i++) {
+    const suffix = crypto.randomBytes(2).toString('hex');
+    const candidate = `${base.slice(0, 24)}_${suffix}`;
+    if (!exists(candidate)) return candidate;
+  }
+  return `user_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+export function findOrCreateOAuthUser(input: {
+  provider: 'google' | 'discord';
+  providerId: string;
+  email: string;
+  emailVerified: boolean;
+  displayName: string;
+  avatarUrl?: string;
+  discordUsername?: string;
+}): { token: string; user: UserProfile } | { error: string; status: number } {
+  const db = getDb();
+  const cleanEmail = input.email.trim().toLowerCase();
+  const now = new Date().toISOString();
+
+  // 1. Match existing user by provider ID first
+  let existing = Object.values(db.users).find((u) =>
+    input.provider === 'google'
+      ? u.googleUid === input.providerId
+      : u.discordId === input.providerId,
+  );
+
+  // 2. Match existing user by email ONLY if email is cryptographically/provider verified
+  if (!existing && input.emailVerified && cleanEmail && !cleanEmail.endsWith('.local')) {
+    existing = Object.values(db.users).find((u) => u.email.toLowerCase() === cleanEmail);
+  }
+
+  const safeAvatar =
+    input.avatarUrl && input.avatarUrl.startsWith('https://')
+      ? input.avatarUrl.slice(0, 500)
+      : '';
+
+  if (existing) {
+    if (existing.status === 'banned') {
+      return { error: 'This account has been suspended by an administrator.', status: 403 };
+    }
+    if (input.provider === 'google') {
+      existing.googleUid = input.providerId;
+      if (input.emailVerified && cleanEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+        existing.role = 'admin';
+        existing.plan = 'premium';
+      }
+    } else {
+      existing.discordId = input.providerId;
+      if (input.discordUsername) existing.discordUsername = input.discordUsername.slice(0, 64);
+      if (safeAvatar) existing.discordAvatar = safeAvatar;
+      existing.discordConnectedAt = now;
+    }
+    if (!existing.avatarUrl && safeAvatar) existing.avatarUrl = safeAvatar;
+    if (!existing.authProvider) existing.authProvider = input.provider;
+    resetDailyIfNeeded(existing);
+    existing.updatedAt = now;
+    appendAuditLog(existing.uid, `${input.provider}_login`, 'user', existing.uid, `Signed in via ${input.provider}`);
+    saveDb();
+    return { token: signSessionToken(existing.uid), user: toPublicUser(existing) };
+  }
+
+  if (!db.settings.allowSignups) {
+    return { error: 'New account registrations are currently paused.', status: 403 };
+  }
+
+  const uid = newId();
+  const displayName = (input.displayName || input.discordUsername || 'OA User').trim().slice(0, 80);
+  const preferredUsername =
+    input.discordUsername ||
+    (cleanEmail.includes('@') ? cleanEmail.split('@')[0] : displayName) ||
+    'oa_user';
+  const username = allocateUniqueUsername(db, preferredUsername);
+  const isVerifiedAdmin =
+    input.emailVerified && cleanEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
+  const created: StoredUser = {
+    uid,
+    email: cleanEmail || `${input.provider}-${input.providerId}@${input.provider}.local`,
+    username,
+    displayName,
+    bio: '',
+    avatarUrl: safeAvatar,
+    initials: makeInitials(displayName),
+    plan: isVerifiedAdmin ? 'premium' : db.settings.defaultPlan || 'free',
+    role: isVerifiedAdmin ? 'admin' : 'user',
+    status: 'active',
+    theme: 'dark',
+    totalMessages: 0,
+    dailyMessagesUsed: 0,
+    dailyResetDate: getTodayDateKey(),
+    authProvider: input.provider,
+    ...(input.provider === 'google'
+      ? { googleUid: input.providerId }
+      : {
+          discordId: input.providerId,
+          discordUsername: (input.discordUsername || displayName).slice(0, 64),
+          discordAvatar: safeAvatar,
+          discordConnectedAt: now,
+        }),
+    createdAt: now,
+    updatedAt: now,
+    // Random unguessable secret hash so password login cannot be guessed on OAuth-only accounts
+    passwordHash: hashPassword(crypto.randomBytes(32).toString('hex')),
+  };
+
+  db.users[uid] = created;
+  appendAuditLog(uid, `${input.provider}_register`, 'user', uid, `Created account via ${input.provider}`);
+  saveDb();
+  return { token: signSessionToken(uid), user: toPublicUser(created) };
+}
+
+export function linkDiscordToUser(
+  uid: string,
+  discord: { id: string; username: string; avatarUrl?: string },
+): { user: UserProfile } | { error: string; status: number } {
+  const db = getDb();
+  const user = db.users[uid];
+  if (!user) return { error: 'Account not found.', status: 404 };
+  const conflict = Object.values(db.users).find(
+    (other) => other.uid !== uid && other.discordId === discord.id,
+  );
+  if (conflict) {
+    return { error: 'That Discord account is already linked to another OA AI user.', status: 409 };
+  }
+  const now = new Date().toISOString();
+  user.discordId = discord.id;
+  user.discordUsername = discord.username.slice(0, 64);
+  if (discord.avatarUrl && discord.avatarUrl.startsWith('https://')) {
+    user.discordAvatar = discord.avatarUrl.slice(0, 500);
+    if (!user.avatarUrl) user.avatarUrl = user.discordAvatar;
+  }
+  user.discordConnectedAt = now;
+  user.updatedAt = now;
+  appendAuditLog(uid, 'discord_linked', 'user', uid, `Linked Discord @${user.discordUsername}`);
+  saveDb();
+  return { user: toPublicUser(user) };
 }
 
 export function getUserFromAuthHeader(authHeader?: string): StoredUser | null {

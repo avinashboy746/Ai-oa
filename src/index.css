@@ -15,6 +15,54 @@
   --color-oa-accent-soft: #7986ff;
   --color-oa-muted: #9298a8;
   --color-oa-border: rgba(255, 255, 255, 0.08);
+  --color-oa-chat-bg: #25262b;
+  --color-oa-sidebar-bg: #303139;
+  --color-oa-input-bg: #41434b;
+  --color-oa-secondary: #a5a6af;
+}
+
+:root,
+html[data-appearance="light"] {
+  --oa-page-bg: #f4f5f9;
+  --oa-card-bg: #ffffff;
+  --oa-surface-bg: #ffffff;
+  --oa-input-bg: #eceef4;
+  --oa-sheet-bg: #ffffff;
+  --oa-border: rgba(17, 20, 28, 0.08);
+  --oa-border-strong: rgba(17, 20, 28, 0.14);
+  --oa-text-muted: #64748b;
+  --oa-chat-bg: #f4f5f9;
+  --oa-sidebar-bg: #ffffff;
+  --oa-composer-bg: #ffffff;
+}
+
+html.dark,
+html[data-appearance="dark"] {
+  --oa-page-bg: #0d0e12;
+  --oa-card-bg: #16171c;
+  --oa-surface-bg: #16171c;
+  --oa-input-bg: #22242c;
+  --oa-sheet-bg: #1a1b22;
+  --oa-border: rgba(255, 255, 255, 0.075);
+  --oa-border-strong: rgba(255, 255, 255, 0.12);
+  --oa-text-muted: #8b8d98;
+  --oa-chat-bg: #0d0e12;
+  --oa-sidebar-bg: #14151a;
+  --oa-composer-bg: #1e2027;
+}
+
+html[data-appearance="gray"] {
+  --oa-page-bg: #25262b;
+  --oa-card-bg: #303139;
+  --oa-surface-bg: #303139;
+  --oa-input-bg: #41434b;
+  --oa-sheet-bg: #2c2d35;
+  --oa-border: rgba(255, 255, 255, 0.09);
+  --oa-border-strong: rgba(255, 255, 255, 0.14);
+  --oa-text-muted: #a5a6af;
+  --oa-chat-bg: #25262b;
+  --oa-sidebar-bg: #303139;
+  --oa-composer-bg: #41434b;
 }
 
 @layer base {
@@ -33,12 +81,13 @@
 
   body {
     overflow-x: hidden;
-    background-color: #f4f5f9;
+    background-color: var(--oa-page-bg);
     color: #11141c;
+    transition: background-color 180ms ease;
   }
 
   .dark body {
-    background-color: #090b10;
+    background-color: var(--oa-page-bg);
     color: #ffffff;
   }
 
@@ -46,6 +95,34 @@
     background-color: rgba(88, 101, 242, 0.32);
     color: inherit;
   }
+}
+
+@keyframes oa-sheet-in {
+  from {
+    transform: translateY(28px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes oa-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.oa-sheet-enter {
+  animation: oa-sheet-in 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.oa-backdrop-enter {
+  animation: oa-backdrop-in 180ms ease-out forwards;
 }
 
 .oa-glass {
@@ -56,6 +133,35 @@
 
 .dark .oa-glass {
   background: rgba(17, 20, 28, 0.92);
+}
+
+/* Frosted circular/pill glass buttons for the minimalist chat chrome */
+.oa-glass-btn {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(17, 20, 28, 0.1);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+
+.oa-glass-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 1);
+}
+
+.dark .oa-glass-btn {
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+}
+
+.dark .oa-glass-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+/* Subtle charcoal-matched code block chrome */
+.dark .prose-oa pre {
+  background: #1b1c21;
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 /* Crisp flat accent text & buttons (no excessive gradients or glows) */

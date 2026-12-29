@@ -42,6 +42,8 @@ export interface UserProfile {
   discordUsername?: string;
   discordAvatar?: string;
   discordConnectedAt?: string;
+  googleUid?: string;
+  authProvider?: 'password' | 'google' | 'discord';
   createdAt?: unknown;
   updatedAt?: unknown;
 }

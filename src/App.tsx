@@ -22,6 +22,14 @@ function AppRoutes() {
     return <ChatPage />;
   }
 
+  if (path === '/settings') {
+    return <SettingsPage />;
+  }
+
+  if (path === '/profile') {
+    return <ProfilePage />;
+  }
+
   let page = <NotFoundPage />;
   if (isKnownRoute) {
     switch (path) {

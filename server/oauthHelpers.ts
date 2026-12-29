@@ -1,0 +1,214 @@
+import crypto from 'node:crypto';
+
+const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const MAX_PENDING_STATES = 1000;
+
+export interface PendingOAuthState {
+  nonceHash: string;
+  expiresAt: number;
+  linkUid?: string;
+}
+
+interface SignedOAuthStatePayload {
+  id: string;
+  nonceHash: string;
+  exp: number;
+  linkUid?: string;
+}
+
+const globalStore = globalThis as typeof globalThis & {
+  __oaOAuthPendingStates?: Map<string, PendingOAuthState>;
+  __oaOAuthUsedStates?: Map<string, number>;
+};
+
+const pendingStates = (globalStore.__oaOAuthPendingStates ??= new Map());
+const usedStates = (globalStore.__oaOAuthUsedStates ??= new Map());
+
+export const STATE_COOKIE_NAME = 'oauth_state_nonce';
+
+function getStateSigningKey(): Buffer {
+  const seed = [
+    process.env['OA_SESSION_SECRET']?.trim() || '',
+    process.env['DISCORD_CLIENT_SECRET']?.trim() || '',
+    process.env['OA_ENCRYPTION_KEY']?.trim() || '',
+    process.env['GEMINI_API_KEY']?.trim() || '',
+    process.env['VERCEL_PROJECT_ID']?.trim() || '',
+  ]
+    .filter(Boolean)
+    .join('|');
+
+  if (seed) {
+    return crypto.createHash('sha256').update(`oa-oauth-state-v1:${seed}`).digest();
+  }
+  const ephemeral = (globalStore as { __oaEphemeralStateKey?: Buffer }).__oaEphemeralStateKey;
+  if (ephemeral) return ephemeral;
+  const generated = crypto.randomBytes(32);
+  (globalStore as { __oaEphemeralStateKey?: Buffer }).__oaEphemeralStateKey = generated;
+  return generated;
+}
+
+export function getAppUrl(): string {
+  const fromEnv = process.env['APP_URL']?.trim();
+  if (fromEnv && fromEnv !== 'MY_APP_URL') {
+    return fromEnv.replace(/\/+$/, '');
+  }
+  if (process.env['VERCEL_PROJECT_PRODUCTION_URL']) {
+    return `https://${process.env['VERCEL_PROJECT_PRODUCTION_URL'].replace(/\/+$/, '')}`;
+  }
+  if (process.env['VERCEL_URL']) {
+    return `https://${process.env['VERCEL_URL'].replace(/\/+$/, '')}`;
+  }
+  return 'http://localhost:3000';
+}
+
+export function getExpectedOrigin(): string {
+  try {
+    return new URL(getAppUrl()).origin;
+  } catch {
+    return 'http://localhost:3000';
+  }
+}
+
+export function getRedirectUri(callbackPath = '/auth/callback'): string {
+  return `${getAppUrl()}${callbackPath}`;
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function pruneExpired(map: Map<string, { expiresAt: number }>, now: number): void {
+  for (const [key, entry] of map.entries()) {
+    if (entry.expiresAt <= now) map.delete(key);
+  }
+  while (map.size >= MAX_PENDING_STATES) {
+    const oldest = map.keys().next().value;
+    if (!oldest) break;
+    map.delete(oldest);
+  }
+}
+
+function pruneUsed(now: number): void {
+  for (const [key, exp] of usedStates.entries()) {
+    if (exp <= now) usedStates.delete(key);
+  }
+  while (usedStates.size >= MAX_PENDING_STATES) {
+    const oldest = usedStates.keys().next().value;
+    if (!oldest) break;
+    usedStates.delete(oldest);
+  }
+}
+
+export function createOAuthState(linkUid?: string): { state: string; nonce: string } {
+  const now = Date.now();
+  pruneExpired(pendingStates, now);
+  pruneUsed(now);
+
+  const id = crypto.randomBytes(16).toString('hex');
+  const nonce = crypto.randomBytes(32).toString('hex');
+  const nonceHash = sha256Hex(nonce);
+  const exp = now + STATE_TTL_MS;
+
+  pendingStates.set(id, {
+    nonceHash,
+    expiresAt: exp,
+    ...(linkUid ? { linkUid } : {}),
+  });
+
+  // Also encode an HMAC-signed state token so Vercel serverless cold starts
+  // can validate the browser-bound oauth_state_nonce cookie across instances.
+  const payload: SignedOAuthStatePayload = {
+    id,
+    nonceHash,
+    exp,
+    ...(linkUid ? { linkUid } : {}),
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getStateSigningKey())
+    .update(payloadB64)
+    .digest('base64url');
+  const state = `s1.${payloadB64}.${sig}`;
+  return { state, nonce };
+}
+
+export function consumeOAuthState(
+  incomingState: string | undefined,
+  cookieNonce: string | undefined,
+): { ok: true; linkUid?: string } | { ok: false } {
+  if (!incomingState || !cookieNonce) return { ok: false };
+  const now = Date.now();
+  pruneUsed(now);
+
+  if (incomingState.startsWith('s1.')) {
+    const parts = incomingState.split('.');
+    if (parts.length !== 3) return { ok: false };
+    const [, payloadB64, sigB64] = parts;
+    if (!payloadB64 || !sigB64) return { ok: false };
+    const expectedSig = crypto
+      .createHmac('sha256', getStateSigningKey())
+      .update(payloadB64)
+      .digest('base64url');
+    const sigBufA = Buffer.from(sigB64);
+    const sigBufB = Buffer.from(expectedSig);
+    if (sigBufA.length !== sigBufB.length || !crypto.timingSafeEqual(sigBufA, sigBufB)) {
+      return { ok: false };
+    }
+    let parsed: SignedOAuthStatePayload;
+    try {
+      parsed = JSON.parse(
+        Buffer.from(payloadB64, 'base64url').toString('utf8'),
+      ) as SignedOAuthStatePayload;
+    } catch {
+      return { ok: false };
+    }
+    if (!parsed.id || !parsed.nonceHash || typeof parsed.exp !== 'number') {
+      return { ok: false };
+    }
+    if (parsed.exp <= now) return { ok: false };
+    if (usedStates.has(parsed.id)) return { ok: false };
+    usedStates.set(parsed.id, parsed.exp); // Single-use guard
+    pendingStates.delete(parsed.id);
+
+    const expectedBuf = Buffer.from(parsed.nonceHash, 'utf8');
+    const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
+    const match =
+      expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+    if (!match) return { ok: false };
+    return { ok: true, linkUid: parsed.linkUid };
+  }
+
+  return { ok: false };
+}
+
+export function renderOAuthCallbackHtml(
+  success: boolean,
+  errorMessage?: string,
+): string {
+  const payload = success
+    ? { type: 'OAUTH_AUTH_SUCCESS' }
+    : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Authentication failed' };
+  const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const statusText = success
+    ? 'Authentication successful. This window will close automatically.'
+    : 'Authentication failed. You can close this window and try again.';
+
+  return `<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>OA AI Sign-In</title></head>
+  <body style="font-family:system-ui,-apple-system,sans-serif;background:#0d0e12;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
+    <script>
+      (function () {
+        var msg = ${safeJson};
+        if (window.opener) {
+          window.opener.postMessage(msg, window.location.origin);
+          window.close();
+        } else {
+          window.location.href = msg.type === 'OAUTH_AUTH_SUCCESS' ? '/chat' : '/login';
+        }
+      })();
+    </script>
+    <p style="font-size:14px;color:#a5a6af;">${statusText}</p>
+  </body>
+</html>`;
+}

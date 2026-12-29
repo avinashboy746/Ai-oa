@@ -1,25 +1,25 @@
 import {
   ArrowDown,
-  BookOpen,
+  Bot,
+  ChevronRight,
   Code2,
   Download,
   History,
   Loader2,
+  LogOut,
   Menu,
   MessageSquare,
-  PenLine,
+  MoreHorizontal,
   Pencil,
   Pin,
-  Plus,
   Puzzle,
   RotateCcw,
   Search,
   Settings,
-  Sparkles,
+  SquarePen,
   Trash2,
   User,
   WifiOff,
-  Wrench,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -31,11 +31,9 @@ import {
 import { ChatMessageRow } from '../components/ChatMessageRow.tsx';
 import { LivePreviewModal } from '../components/LivePreviewModal.tsx';
 import { MarkdownMessage } from '../components/MarkdownMessage.tsx';
-import { ModelPresetIcon, ModelSelector } from '../components/ModelSelector.tsx';
+import { ModelSelector } from '../components/ModelSelector.tsx';
 import { OALogo } from '../components/OALogo.tsx';
-import { PWAInstallButton } from '../components/PWAInstallButton.tsx';
 import { ThemeToggle } from '../components/ThemeToggle.tsx';
-import { UserAvatar } from '../components/UserAvatar.tsx';
 import { getTodayDateKey, useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
 import { useOnlineStatus } from '../hooks/usePWAInstall.ts';
@@ -55,185 +53,6 @@ import type {
   ModelId,
   ProviderStatus,
 } from '../types/oa.ts';
-
-type WelcomeCategoryId = 'coding' | 'writing' | 'learning' | 'general';
-
-interface WelcomePromptCard {
-  title: string;
-  subtitle: string;
-  prompt: string;
-  presetId?: ModelPreset['id'];
-  chatMode?: ChatMode;
-}
-
-const WELCOME_CATEGORIES: Array<{
-  id: WelcomeCategoryId;
-  label: string;
-  icon: typeof Code2;
-  accent: string;
-  prompts: WelcomePromptCard[];
-}> = [
-  {
-    id: 'coding',
-    label: 'Coding',
-    icon: Code2,
-    accent: 'text-sky-500 dark:text-sky-400',
-    prompts: [
-      {
-        title: 'Build a responsive landing page',
-        subtitle: 'Complete single-file HTML, CSS & JS with live preview',
-        prompt:
-          'Build a clean, modern responsive SaaS landing page in a single HTML file with dark theme, hero section, feature grid, pricing cards, and smooth mobile navigation.',
-        presetId: 'atlas-code',
-        chatMode: 'coding',
-      },
-      {
-        title: 'Debug my React or JS error',
-        subtitle: 'Find root causes and write a safe, minimal fix',
-        prompt:
-          'Help me debug a React TypeScript issue. First ask me for the error message and relevant snippet, then explain the root cause and fix step by step.',
-        presetId: 'oa-reasoning',
-        chatMode: 'coding',
-      },
-      {
-        title: 'Design a REST API backend',
-        subtitle: 'Node.js, validation, auth middleware & error handling',
-        prompt:
-          'Write a production-ready Express + TypeScript REST API route pattern with input validation, error handling, pagination, and rate limiting.',
-        presetId: 'atlas-code',
-        chatMode: 'coding',
-      },
-      {
-        title: 'Refactor messy code cleanly',
-        subtitle: 'Improve readability, performance & type safety',
-        prompt:
-          'I want to refactor a large messy component into clean modular functions without breaking existing features. Share a checklist and ask me to paste the code.',
-        presetId: 'oa-core',
-        chatMode: 'coding',
-      },
-    ],
-  },
-  {
-    id: 'writing',
-    label: 'Writing',
-    icon: PenLine,
-    accent: 'text-amber-500 dark:text-amber-400',
-    prompts: [
-      {
-        title: 'Draft a professional email',
-        subtitle: 'Clear, concise, polite tone tailored to your audience',
-        prompt:
-          'Draft a crisp, polite follow-up email to a client about a project timeline update. Provide a formal version and a friendly version.',
-        presetId: 'oa-core',
-        chatMode: 'chat',
-      },
-      {
-        title: 'Write in Hindi / Hinglish',
-        subtitle: 'Natural captions, scripts, and announcements',
-        prompt:
-          'Write an engaging Hinglish launch announcement for a new tech community server — keep it natural, short, and punchy without cringe.',
-        presetId: 'helios-flash',
-        chatMode: 'chat',
-      },
-      {
-        title: 'Polish my rough notes',
-        subtitle: 'Turn bullets into a structured doc or proposal',
-        prompt:
-          'I have rough bullet points that I want turned into a clean, executive-ready summary. Ask me to paste them and suggest a structure.',
-        presetId: 'veritas-studio',
-        chatMode: 'chat',
-      },
-      {
-        title: 'Create a README file',
-        subtitle: 'Setup, features, env vars & deployment guide',
-        prompt:
-          'Write a clean GitHub README.md template for a modern full-stack web app including setup instructions, environment variables, and scripts.',
-        presetId: 'atlas-code',
-        chatMode: 'coding',
-      },
-    ],
-  },
-  {
-    id: 'learning',
-    label: 'Learning',
-    icon: BookOpen,
-    accent: 'text-emerald-500 dark:text-emerald-400',
-    prompts: [
-      {
-        title: 'Explain a concept simply',
-        subtitle: 'Clear analogy + real example, zero fluff',
-        prompt:
-          'Explain how async/await and Promises work in JavaScript in simple Hinglish with one practical API fetch example.',
-        presetId: 'helios-flash',
-        chatMode: 'chat',
-      },
-      {
-        title: 'Create a 14-day study plan',
-        subtitle: 'Actionable daily milestones with practice tasks',
-        prompt:
-          'Create a practical 14-day learning roadmap to go from beginner to confident in TypeScript with one small project each week.',
-        presetId: 'oa-core',
-        chatMode: 'chat',
-      },
-      {
-        title: 'Quiz me on a topic',
-        subtitle: 'Interactive multiple-choice practice questions',
-        prompt:
-          'Quiz me with 5 practical questions on HTTP status codes, cookies, and authentication security. Ask one question at a time and wait for my answer.',
-        presetId: 'oa-reasoning',
-        chatMode: 'chat',
-      },
-      {
-        title: 'Compare two technologies',
-        subtitle: 'Honest trade-offs, performance & when to pick each',
-        prompt:
-          'Compare PostgreSQL vs MongoDB in a concise table covering schema, scaling, queries, and real-world use cases.',
-        presetId: 'helios-pro',
-        chatMode: 'chat',
-      },
-    ],
-  },
-  {
-    id: 'general',
-    label: 'General AI',
-    icon: Sparkles,
-    accent: 'text-indigo-500 dark:text-indigo-400',
-    prompts: [
-      {
-        title: 'Brainstorm product ideas',
-        subtitle: 'Practical apps you can actually build & ship fast',
-        prompt:
-          'Suggest 5 practical micro-SaaS or Discord utility ideas that a solo developer can build in one weekend and explain who pays for each.',
-        presetId: 'oa-core',
-        chatMode: 'chat',
-      },
-      {
-        title: 'Plan a project step by step',
-        subtitle: 'Scope, architecture, risks & launch checklist',
-        prompt:
-          'Help me break down a new web app idea into an MVP roadmap. Ask me 3 quick clarifying questions first so the plan fits my goal.',
-        presetId: 'oa-reasoning',
-        chatMode: 'chat',
-      },
-      {
-        title: 'Summarize a long text',
-        subtitle: 'Key takeaways, action items & next steps',
-        prompt:
-          'Ask me to paste a long article, error log, or meeting note and summarize it into key points, decisions, and action items.',
-        presetId: 'helios-flash',
-        chatMode: 'chat',
-      },
-      {
-        title: 'Quick math & daily help',
-        subtitle: 'Fast calculations, conversions & clear answers',
-        prompt:
-          'Help me calculate monthly hosting and API budget for 1,000 active users with free vs paid tier assumptions.',
-        presetId: 'oa-core',
-        chatMode: 'chat',
-      },
-    ],
-  },
-];
 
 function buildRagContext(queryText: string, docs: KnowledgeDoc[]): string {
   if (!docs.length || !queryText.trim()) return '';
@@ -340,6 +159,8 @@ export function ChatPage() {
   const initialPrefs = useMemo(() => loadPreferences(), []);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -353,7 +174,6 @@ export function ChatPage() {
 
   const [selectedPreset, setSelectedPreset] = useState<ModelPreset>(MODEL_PRESETS[0]);
   const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>([]);
-  const [welcomeCategory, setWelcomeCategory] = useState<WelcomeCategoryId>('coding');
 
   const [chatMode, setChatMode] = useState<ChatMode>(initialPrefs.defaultChatMode);
   const [preferredLang, setPreferredLang] = useState<PreferredLanguage>(initialPrefs.language);
@@ -367,6 +187,7 @@ export function ChatPage() {
   const composerRef = useRef<ChatComposerHandle | null>(null);
   const sendMessageRef = useRef<((opts?: SendOptions) => Promise<void>) | null>(null);
   const autoSpeakRepliesRef = useRef(initialPrefs.autoReadReplies);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   const {
     speakingId,
@@ -389,6 +210,24 @@ export function ChatPage() {
     window.addEventListener('focus', syncPrefs);
     return () => window.removeEventListener('focus', syncPrefs);
   }, []);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreMenuOpen]);
 
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
@@ -438,11 +277,6 @@ export function ChatPage() {
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConversationId) ?? null,
     [conversations, activeConversationId],
-  );
-
-  const activeWelcomeCat = useMemo(
-    () => WELCOME_CATEGORIES.find((c) => c.id === welcomeCategory) ?? WELCOME_CATEGORIES[0],
-    [welcomeCategory],
   );
 
   const clearFlushTimer = useCallback(() => {
@@ -675,6 +509,7 @@ export function ChatPage() {
     setChatError(null);
     setLastFailedAttempt(null);
     setSidebarOpen(false);
+    setMoreMenuOpen(false);
     setShowScrollBottom(false);
     isNearBottomRef.current = true;
     navigate('/chat', true);
@@ -685,17 +520,20 @@ export function ChatPage() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSidebarOpen(true);
-        window.setTimeout(() => searchInputRef.current?.focus(), 40);
+        setSearchOpen(true);
+        window.setTimeout(() => searchInputRef.current?.focus(), 80);
       } else if (e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         handleNewChat();
-      } else if (e.key === 'Escape' && isStreaming) {
-        handleStop();
+      } else if (e.key === 'Escape') {
+        if (moreMenuOpen) setMoreMenuOpen(false);
+        else if (sidebarOpen) setSidebarOpen(false);
+        else if (isStreaming) handleStop();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleNewChat, handleStop, isStreaming]);
+  }, [handleNewChat, handleStop, isStreaming, moreMenuOpen, sidebarOpen]);
 
   const handleSelectConversation = (conv: Conversation) => {
     clearFlushTimer();
@@ -768,6 +606,7 @@ export function ChatPage() {
       await apiFetch('/api/conversations', { method: 'DELETE' });
       setConversations([]);
       setConfirmClearAll(false);
+      setMoreMenuOpen(false);
       handleNewChat();
     } catch (error) {
       setChatError(error instanceof Error ? error.message : 'Unable to clear chat history.');
@@ -778,6 +617,7 @@ export function ChatPage() {
 
   const handleExportConversation = () => {
     if (messages.length === 0) return;
+    setMoreMenuOpen(false);
     const title = activeConversation?.title || 'OA AI Chat';
     const mdLines = [
       `# ${title}`,
@@ -829,7 +669,7 @@ export function ChatPage() {
       return;
     }
     if (!navigator.onLine) {
-      setChatError('You are offline right now. Your draft is saved — reconnect and click Send.');
+      setChatError('You are offline right now. Your draft is saved — reconnect and tap Send.');
       return;
     }
 
@@ -924,7 +764,6 @@ export function ChatPage() {
         setMessages(updatedHistory);
       }
 
-      // Clear composer only after message save succeeded so nothing is ever lost
       if (composerPayload) {
         composerRef.current?.clearDraft();
       }
@@ -937,7 +776,7 @@ export function ChatPage() {
 
       const modelCfg = modelConfigs.find((m) => m.id === modelToUse);
       const toolAddon = activeTool?.systemPromptAddon
-        ? `\n\nActive Tool (${activeTool.name}): ${activeTool.systemPromptAddon}`
+        ? `\n\nActive Agent (${activeTool.name}): ${activeTool.systemPromptAddon}`
         : '';
       const systemPrompt = `${modelCfg?.systemPrompt || ''}${toolAddon}`.trim();
       const ragContext = buildRagContext(combinedText, knowledgeDocs);
@@ -964,7 +803,7 @@ export function ChatPage() {
       resetIdleTimer();
       maxTimer = window.setTimeout(() => {
         timedOutReason =
-          'The response reached the maximum time limit. Partial output was saved — click Continue to finish.';
+          'The response reached the maximum time limit. Partial output was saved — tap Continue to finish.';
         controller.abort();
       }, MAX_STREAM_DURATION_MS);
 
@@ -1002,6 +841,9 @@ export function ChatPage() {
           if (typeof parsed.error === 'string') serverMsg = parsed.error;
         } catch {
           serverMsg = rawErr;
+        }
+        if (response.status === 401) {
+          void refreshProfile();
         }
         throw new Error(friendlyHttpError(response.status, serverMsg));
       }
@@ -1067,7 +909,7 @@ export function ChatPage() {
       if (streamError) {
         if (accumulated.trim()) {
           commitPartialStream(true);
-          setChatError(`${streamError} Click Continue on the message to resume.`);
+          setChatError(`${streamError} Tap Continue on the message to resume.`);
         } else {
           setChatError(streamError);
           setLastFailedAttempt({
@@ -1156,7 +998,7 @@ export function ChatPage() {
 
       if (streamedTextRef.current.trim()) {
         commitPartialStream(true);
-        setChatError(`${errText} Click Continue to resume from the saved output.`);
+        setChatError(`${errText} Tap Continue to resume from the saved output.`);
       } else {
         setChatError(errText);
         if (!userMsgPersisted && composerPayload) {
@@ -1329,34 +1171,34 @@ export function ChatPage() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f4f5f9] dark:bg-[#090b10]">
-        <div className="h-7 w-7 rounded-full border-2 border-[#5865f2] border-t-transparent animate-spin" />
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f4f5f9] dark:bg-[var(--oa-chat-bg)]">
+        <div className="h-7 w-7 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin" />
       </div>
     );
   }
 
   if (!profile) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#f4f5f9] dark:bg-[#090b10] px-6 text-center">
-        <OALogo size={42} />
-        <h1 className="mt-6 font-display text-2xl font-bold text-[#11141c] dark:text-white">
-          Sign in to open OA AI Chat
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-[#f4f5f9] dark:bg-[var(--oa-chat-bg)] px-6 text-center">
+        <OALogo size={54} showWordmark={false} variant="gradient" />
+        <h1 className="mt-6 font-display text-2xl font-semibold text-[#11141c] dark:text-white">
+          Sign in to open OA AI
         </h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-[#9298a8] max-w-sm">
-          Your conversations, saved drafts, models, and daily usage stay synced securely across devices.
+        <p className="mt-2 text-sm text-slate-600 dark:text-[#A5A6AF] max-w-sm">
+          Your conversations, saved drafts, and preferred models stay synced across every device.
         </p>
-        <div className="mt-6 flex items-center gap-3">
+        <div className="mt-7 flex items-center gap-3">
           <button
             type="button"
             onClick={() => navigate('/login')}
-            className="rounded-xl oa-gradient-bg px-6 py-2.5 text-sm font-semibold text-white cursor-pointer"
+            className="rounded-full bg-[#25262B] dark:bg-white px-7 py-2.5 text-sm font-semibold text-white dark:text-[#25262B] hover:opacity-90 transition-opacity cursor-pointer"
           >
             Sign In
           </button>
           <button
             type="button"
             onClick={() => navigate('/register')}
-            className="rounded-xl border border-slate-300 dark:border-white/[0.1] px-6 py-2.5 text-sm font-semibold text-[#11141c] dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+            className="rounded-full oa-glass-btn px-7 py-2.5 text-sm font-medium text-[#11141c] dark:text-white cursor-pointer"
           >
             Create Account
           </button>
@@ -1365,78 +1207,124 @@ export function ChatPage() {
     );
   }
 
-  return (
-    <div className="h-screen flex overflow-hidden bg-[#f4f5f9] dark:bg-[#090b10] text-[#11141c] dark:text-white">
-      {/* Mobile Sidebar Backdrop */}
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[1px] lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+  const usedToday = profile.dailyResetDate === getTodayDateKey() ? profile.dailyMessagesUsed : 0;
 
-      {/* Left Sidebar */}
-      <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-[276px] shrink-0 flex flex-col border-r border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0e1118] transition-transform duration-200 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+  return (
+    <div className="relative h-[100dvh] w-full flex overflow-hidden bg-[#f4f5f9] dark:bg-[var(--oa-chat-bg)] text-[#11141c] dark:text-white">
+      {/* Backdrop Dim + Floating Close Button When Sidebar Slides In */}
+      <div
+        onClick={() => setSidebarOpen(false)}
+        aria-hidden={!sidebarOpen}
+        className={`fixed inset-0 z-30 bg-black/50 backdrop-blur-[2px] transition-opacity duration-300 ${
+          sidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+      />
+
+      {/* Circular Glass Close Button floating just outside the right edge of the open sidebar */}
+      <button
+        type="button"
+        onClick={() => setSidebarOpen(false)}
+        aria-label="Close sidebar"
+        className={`fixed top-5 left-[min(82vw+14px,344px)] z-50 flex h-11 w-11 items-center justify-center rounded-full oa-glass-btn text-white transition-all duration-300 cursor-pointer ${
+          sidebarOpen
+            ? 'opacity-100 scale-100 pointer-events-auto'
+            : 'opacity-0 scale-75 pointer-events-none'
         }`}
       >
-        <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-white/[0.07]">
+        <X className="h-5 w-5" />
+      </button>
+
+      {/* Modern Slide-In Navigation Sidebar (#303139) */}
+      <aside
+        aria-label="Navigation sidebar"
+        className={`fixed inset-y-0 left-0 z-40 w-[82vw] max-w-[330px] flex flex-col bg-white dark:bg-[var(--oa-sidebar-bg)] border-r border-slate-200 dark:border-white/[0.06] shadow-2xl shadow-black/50 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {/* Top Brand Row */}
+        <div className="px-6 pt-3 pb-6 flex items-center justify-between">
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault();
+              setSidebarOpen(false);
               navigate('/');
             }}
             className="shrink-0"
           >
-            <OALogo size={24} />
+            <OALogo size={36} variant="gradient" />
           </a>
           <button
             type="button"
-            onClick={() => setSidebarOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
-            aria-label="Close sidebar"
+            onClick={() => setSearchOpen((v) => !v)}
+            aria-label="Search chats"
+            title="Search chats (Ctrl+K)"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 dark:text-[#A5A6AF] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
           >
-            <X className="h-4 w-4" />
+            <Search className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="p-3 space-y-2.5">
+        {/* Agents Navigation Item */}
+        <div className="px-4 mb-5">
           <button
             type="button"
-            onClick={handleNewChat}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl oa-gradient-bg py-2.5 px-4 text-sm font-semibold text-white transition-colors cursor-pointer"
+            onClick={() => {
+              setSidebarOpen(false);
+              navigate('/tools');
+            }}
+            className="group flex w-full items-center justify-between rounded-2xl px-3.5 py-3 text-left text-[17px] font-medium text-[#11141c] dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
           >
-            <Plus className="h-4 w-4" />
-            <span>New Chat</span>
+            <span className="flex items-center gap-3.5">
+              <Bot className="h-6 w-6 text-slate-700 dark:text-white/95 stroke-[1.9]" />
+              <span>Agents</span>
+            </span>
+            <ChevronRight className="h-4 w-4 text-slate-400 dark:text-[#A5A6AF] group-hover:translate-x-0.5 transition-transform" />
           </button>
+        </div>
 
-          <div className="relative">
-            <Search className="h-3.5 w-3.5 text-slate-400 dark:text-[#9298a8] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search chats (Ctrl+K)"
-              className="w-full rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#090b10] pl-8 pr-3 py-2 text-xs text-[#11141c] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#7f8699] focus:outline-none focus:ring-2 focus:ring-[#5865f2]/50"
-            />
+        {/* Optional Clean Search Bar */}
+        {searchOpen && (
+          <div className="px-5 mb-3">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-[#A5A6AF] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search chats..."
+                className="w-full rounded-xl bg-slate-100 dark:bg-[#41434B]/80 border border-slate-200 dark:border-white/[0.08] pl-8 pr-8 py-2 text-sm text-[#11141c] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#A5A6AF] focus:outline-none focus:ring-2 focus:ring-indigo-400/40"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A5A6AF] hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
+        )}
+
+        {/* Chats Section */}
+        <div className="px-6 pb-2.5 flex items-center justify-between">
+          <span className="text-[13px] font-medium text-slate-500 dark:text-[#A5A6AF]">
+            Chats
+          </span>
         </div>
 
-        {/* Recent Conversations */}
-        <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-[#7f8699]">
-          Recent Chats
-        </div>
-        <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
+        <div className="flex-1 overflow-y-auto px-3.5 pb-4 space-y-1">
           {loadingChats && conversations.length === 0 ? (
-            <div className="px-3 py-4 text-xs text-slate-500 dark:text-[#9298a8]">
-              Loading conversations...
+            <div className="px-3 py-4 text-sm text-slate-500 dark:text-[#A5A6AF]">
+              Loading chats...
             </div>
           ) : filteredConversations.length === 0 ? (
-            <div className="px-3 py-6 text-center text-xs text-slate-500 dark:text-[#9298a8]">
-              {searchTerm ? 'No matching chats.' : 'No saved conversations yet.'}
+            <div className="px-3 py-6 text-sm text-slate-500 dark:text-[#A5A6AF]">
+              {searchTerm ? 'No matching chats.' : 'Your conversations will appear here.'}
             </div>
           ) : (
             filteredConversations.map((conv) => {
@@ -1444,10 +1332,10 @@ export function ChatPage() {
               return (
                 <div
                   key={conv.id}
-                  className={`group flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${
+                  className={`group flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 transition-colors ${
                     active
-                      ? 'bg-[#5865f2]/15 text-[#424ec7] dark:text-[#b4bcff] font-medium'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
+                      ? 'bg-slate-200/80 dark:bg-[var(--oa-composer-bg)] text-[#11141c] dark:text-white font-medium'
+                      : 'text-slate-700 dark:text-white/90 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
                   }`}
                 >
                   {editingChatId === conv.id ? (
@@ -1460,17 +1348,17 @@ export function ChatPage() {
                         if (e.key === 'Enter') void handleRenameConversation(conv.id);
                         if (e.key === 'Escape') setEditingChatId(null);
                       }}
-                      className="flex-1 min-w-0 rounded border border-[#5865f2] bg-white dark:bg-[#090b10] px-2 py-0.5 text-xs text-[#11141c] dark:text-white"
+                      className="flex-1 min-w-0 rounded-lg border border-indigo-400 bg-white dark:bg-[var(--oa-chat-bg)] px-2 py-0.5 text-sm text-[#11141c] dark:text-white focus:outline-none"
                     />
                   ) : (
                     <button
                       type="button"
                       onClick={() => handleSelectConversation(conv)}
-                      className="flex-1 min-w-0 text-left truncate text-xs cursor-pointer"
+                      className="flex-1 min-w-0 text-left truncate text-[15px] cursor-pointer"
                       title={conv.title}
                     >
                       {conv.pinned && (
-                        <Pin className="h-3 w-3 inline mr-1.5 text-[#5865f2] dark:text-[#7986ff]" />
+                        <Pin className="h-3.5 w-3.5 inline mr-1.5 text-indigo-400" />
                       )}
                       {conv.title}
                     </button>
@@ -1481,9 +1369,9 @@ export function ChatPage() {
                       type="button"
                       onClick={() => void handleTogglePin(conv)}
                       title={conv.pinned ? 'Unpin' : 'Pin'}
-                      className="p-1 rounded hover:bg-slate-200 dark:hover:bg-white/[0.1] cursor-pointer"
+                      className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/[0.1] cursor-pointer"
                     >
-                      <Pin className="h-3 w-3" />
+                      <Pin className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
@@ -1492,17 +1380,17 @@ export function ChatPage() {
                         setEditingTitle(conv.title);
                       }}
                       title="Rename"
-                      className="p-1 rounded hover:bg-slate-200 dark:hover:bg-white/[0.1] cursor-pointer"
+                      className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/[0.1] cursor-pointer"
                     >
-                      <Pencil className="h-3 w-3" />
+                      <Pencil className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleDeleteConversation(conv.id)}
                       title="Delete"
-                      className="p-1 rounded hover:bg-red-500/20 text-red-500 cursor-pointer"
+                      className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-400 cursor-pointer"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
@@ -1511,464 +1399,421 @@ export function ChatPage() {
           )}
         </div>
 
-        {/* Sidebar Model Selection Quick Trigger */}
-        <div className="border-t border-slate-200 dark:border-white/[0.07] px-3 py-2.5">
-          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-[#7f8699]">
-            Active Model
-          </div>
-          <ModelSelector
-            selected={selectedPreset}
-            onSelect={handleSelectPreset}
-            allowV2={allowV2}
-            providerStatuses={providerStatuses}
-            compact
-            direction="up"
-            onLockedSelect={() => setUpgradePrompt(true)}
-          />
-        </div>
+        {/* Bottom Circular Glass Settings (Left) & New Chat (Right) */}
+        <div className="px-5 pt-3 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              setSidebarOpen(false);
+              navigate('/settings');
+            }}
+            aria-label="Settings"
+            title="Settings"
+            className="flex h-12 w-12 items-center justify-center rounded-full oa-glass-btn text-[#11141c] dark:text-white transition-transform active:scale-95 cursor-pointer"
+          >
+            <Settings className="h-5 w-5" />
+          </button>
 
-        {/* Clear Chat History */}
-        {conversations.length > 0 && (
-          <div className="px-3 pb-2">
-            {!confirmClearAll ? (
-              <button
-                type="button"
-                onClick={() => setConfirmClearAll(true)}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/[0.08] py-1.5 text-[11px] font-medium text-slate-500 dark:text-[#9298a8] hover:text-red-500 hover:border-red-500/35 transition-colors cursor-pointer"
-              >
-                <Trash2 className="h-3 w-3" />
-                <span>Clear chat history</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={clearingAll}
-                  onClick={() => void handleClearAllChats()}
-                  className="flex-1 rounded-lg bg-red-600 hover:bg-red-700 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50 cursor-pointer"
-                >
-                  {clearingAll ? 'Clearing...' : 'Confirm Clear'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmClearAll(false)}
-                  className="rounded-lg border border-slate-300 dark:border-white/[0.1] px-2.5 py-1.5 text-[11px] cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Navigation Links */}
-        <div className="border-t border-slate-200 dark:border-white/[0.07] px-2 py-2 grid grid-cols-2 gap-1 text-xs">
-          {[
-            { label: 'History', icon: History, to: '/history' },
-            { label: 'Tools', icon: Wrench, to: '/tools' },
-            { label: 'Plugins', icon: Puzzle, to: '/plugins' },
-            { label: 'Settings', icon: Settings, to: '/settings' },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.to}
-                type="button"
-                onClick={() => navigate(item.to)}
-                className="inline-flex items-center gap-2 rounded-lg px-2.5 py-2 text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Account Footer */}
-        <div className="border-t border-slate-200 dark:border-white/[0.07] p-3 space-y-2.5">
-          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-[#9298a8]">
-            <span>Daily usage</span>
-            <span className="font-mono tabular-nums">
-              {profile.dailyResetDate === getTodayDateKey() ? profile.dailyMessagesUsed : 0} /{' '}
-              {isAdmin ? '∞' : activePlan.dailyMessageLimit}
-            </span>
-          </div>
-          {!isAdmin && profile.plan === 'free' && (
-            <button
-              type="button"
-              onClick={() => navigate('/upgrade')}
-              className="w-full rounded-xl border border-[#5865f2]/40 bg-[#5865f2]/10 py-1.5 text-xs font-semibold text-[#5865f2] dark:text-[#b4bcff] hover:bg-[#5865f2]/20 cursor-pointer"
-            >
-              Upgrade to Pro Models
-            </button>
-          )}
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('/profile')}
-              className="flex items-center gap-2.5 min-w-0 flex-1 rounded-xl p-1 hover:bg-slate-100 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
-            >
-              <UserAvatar
-                src={profile.avatarUrl}
-                initials={profile.initials}
-                alt={profile.displayName}
-                size="sm"
-              />
-              <span className="min-w-0 text-left">
-                <span className="block truncate text-xs font-semibold text-[#11141c] dark:text-white">
-                  {profile.displayName}
-                </span>
-                <span className="block truncate text-[11px] text-slate-500 dark:text-[#9298a8] capitalize">
-                  {profile.plan} plan
-                </span>
-              </span>
-            </button>
-            <ThemeToggle />
-          </div>
+          <button
+            type="button"
+            onClick={handleNewChat}
+            aria-label="New Chat"
+            title="New Chat"
+            className="flex h-12 w-12 items-center justify-center rounded-full oa-glass-btn text-[#11141c] dark:text-white transition-transform active:scale-95 cursor-pointer"
+          >
+            <SquarePen className="h-5 w-5" />
+          </button>
         </div>
       </aside>
 
-      {/* Main Chat Pane */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Clean Minimal Header */}
-        <header className="h-14 shrink-0 px-3 sm:px-5 border-b border-slate-200 dark:border-white/[0.07] bg-white/95 dark:bg-[#0e1118]/95 backdrop-blur-sm flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              className="lg:hidden rounded-lg p-1.5 text-slate-600 dark:text-[#9298a8] hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
-              aria-label="Open sidebar"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
+      {/* Main Full-Screen Minimal Chat Pane (#25262B) */}
+      <div className="flex-1 flex flex-col min-w-0 h-full">
+        {/* Floating Minimal Top Bar */}
+        <header className="relative z-20 shrink-0 px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-3">
+          {/* Top-Left Circular Glass Hamburger Menu Button */}
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open menu"
+            className="flex h-11 w-11 items-center justify-center rounded-full oa-glass-btn text-[#11141c] dark:text-white transition-transform active:scale-95 cursor-pointer"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
 
-            <ModelSelector
-              selected={selectedPreset}
-              onSelect={handleSelectPreset}
-              allowV2={allowV2}
-              providerStatuses={providerStatuses}
-              onLockedSelect={() => setUpgradePrompt(true)}
-            />
+          {/* Subtle Active Agent / Model Indicator (only when conversing or tool active) */}
+          {(messages.length > 0 || activeTool) && (
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="truncate text-sm font-medium text-slate-700 dark:text-[#A5A6AF]">
+                {activeTool ? activeTool.name : selectedPreset.name}
+              </span>
+              {activeTool && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedToolId('')}
+                  aria-label="Clear active agent"
+                  className="text-[#A5A6AF] hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          )}
 
-            {/* Chat Mode Toggle */}
-            <div
-              role="group"
-              aria-label="Assistant mode"
-              className="hidden sm:inline-flex items-center rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-100 dark:bg-[#090b10] p-0.5 shrink-0"
-            >
+          {/* Top-Right Unified Rounded Glass Pill (New Chat + More Options) */}
+          <div ref={moreMenuRef} className="relative">
+            <div className="flex h-11 items-center rounded-full oa-glass-btn px-1">
               <button
                 type="button"
-                onClick={() => setChatMode('chat')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                  chatMode === 'chat'
-                    ? 'bg-[#5865f2] text-white'
-                    : 'text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white'
-                }`}
+                onClick={handleNewChat}
+                aria-label="New Chat"
+                title="New Chat (Alt+N)"
+                className="flex h-9 w-10 items-center justify-center rounded-full text-[#11141c] dark:text-white hover:bg-black/5 dark:hover:bg-white/[0.1] transition-colors cursor-pointer"
               >
-                <MessageSquare className="h-3 w-3" />
-                <span>Chat</span>
+                <SquarePen className="h-[18px] w-[18px]" />
               </button>
+              <span className="h-4 w-px bg-slate-300/70 dark:bg-white/[0.14]" aria-hidden="true" />
               <button
                 type="button"
-                onClick={() => setChatMode('coding')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                  chatMode === 'coding'
-                    ? 'bg-[#5865f2] text-white'
-                    : 'text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white'
-                }`}
+                onClick={() => setMoreMenuOpen((v) => !v)}
+                aria-label="More options"
+                aria-expanded={moreMenuOpen}
+                className="flex h-9 w-10 items-center justify-center rounded-full text-[#11141c] dark:text-white hover:bg-black/5 dark:hover:bg-white/[0.1] transition-colors cursor-pointer"
               >
-                <Code2 className="h-3 w-3" />
-                <span>Coding</span>
+                <MoreHorizontal className="h-5 w-5" />
               </button>
             </div>
 
-            {activeTool && (
-              <button
-                type="button"
-                onClick={() => setSelectedToolId('')}
-                className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-[#5865f2]/35 bg-[#5865f2]/10 px-2.5 py-1 text-xs font-medium text-[#5865f2] dark:text-[#b4bcff] cursor-pointer"
-                title="Clear active tool"
-              >
-                <span>{activeTool.name}</span>
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {messages.length > 0 && (
-              <button
-                type="button"
-                onClick={handleExportConversation}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/[0.08] px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
-                title="Export conversation as Markdown"
-                aria-label="Export conversation"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Export</span>
-              </button>
-            )}
-            <PWAInstallButton variant="compact" className="hidden sm:inline-flex" />
-            <button
-              type="button"
-              onClick={() => navigate('/profile')}
-              className="rounded-lg p-1.5 text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
-              title="Profile"
-              aria-label="Open profile"
-            >
-              <User className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void logout().then(() => navigate('/'))}
-              className="hidden md:inline-flex rounded-xl border border-slate-200 dark:border-white/[0.08] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
-            >
-              Logout
-            </button>
-          </div>
-        </header>
-
-        {/* Connection Dropped Warning */}
-        {!isOnline && (
-          <div
-            role="status"
-            className="shrink-0 flex items-center justify-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-300"
-          >
-            <WifiOff className="h-3.5 w-3.5 shrink-0" />
-            <span>You are currently offline. Saved chats remain visible and your unsent draft is preserved.</span>
-          </div>
-        )}
-
-        {/* Messages Viewport */}
-        <div
-          ref={scrollContainerRef}
-          onScroll={handleViewportScroll}
-          className="relative flex-1 overflow-y-auto px-4 sm:px-6 py-6"
-        >
-          <div className="mx-auto max-w-3xl space-y-6">
-            {messages.length === 0 && !isStreaming ? (
-              <div className="py-6 sm:py-12 text-center">
-                <div className="flex justify-center">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#131722] shadow-lg shadow-black/10">
-                    <OALogo size={32} showWordmark={false} />
-                  </div>
-                </div>
-                <h1 className="mt-5 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#11141c] dark:text-white">
-                  What are we building today?
-                </h1>
-                <p className="mx-auto mt-2.5 max-w-lg text-sm sm:text-[15px] text-slate-600 dark:text-[#9298a8]">
-                  Ask OA AI in Hindi, English, or Hinglish — long code tasks save automatically as they stream.
-                </p>
-
-                {/* Mobile Mode Switch */}
-                <div className="mt-4 inline-flex sm:hidden items-center rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#131722] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setChatMode('chat')}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                      chatMode === 'chat' ? 'bg-[#5865f2] text-white' : 'text-[#9298a8]'
-                    }`}
-                  >
-                    Chat
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChatMode('coding')}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                      chatMode === 'coding' ? 'bg-[#5865f2] text-white' : 'text-[#9298a8]'
-                    }`}
-                  >
-                    Coding
-                  </button>
-                </div>
-
-                {/* 4 Category Shortcuts */}
-                <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
-                  {WELCOME_CATEGORIES.map((cat) => {
-                    const Icon = cat.icon;
-                    const active = welcomeCategory === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setWelcomeCategory(cat.id)}
-                        className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
-                          active
-                            ? 'border-[#6366f1]/60 bg-[#6366f1]/12 text-[#424ec7] dark:text-white'
-                            : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#131722] text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:border-slate-300 dark:hover:border-white/[0.16]'
-                        }`}
-                      >
-                        <Icon className={`h-4 w-4 ${active ? cat.accent : ''}`} />
-                        <span>{cat.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Dynamic Prompt Cards */}
-                <div className="mt-5 grid sm:grid-cols-2 gap-3 text-left">
-                  {activeWelcomeCat.prompts.map((starter) => {
-                    const preset =
-                      MODEL_PRESETS.find((m) => m.id === starter.presetId) ?? selectedPreset;
-                    const isLocked = preset.tier === 'OA_AI_V2' && !allowV2;
-                    return (
-                      <button
-                        key={starter.title}
-                        type="button"
-                        onClick={() => {
-                          const usePreset = isLocked ? MODEL_PRESETS[0] : preset;
-                          if (!isLocked) setSelectedPreset(usePreset);
-                          if (starter.chatMode) setChatMode(starter.chatMode);
-                          void sendMessage({
-                            overrideText: starter.prompt,
-                            overrideHistory: [],
-                            overridePreset: usePreset,
-                            overrideChatMode: starter.chatMode,
-                          });
-                        }}
-                        className="group rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#131722] p-4 hover:border-[#6366f1]/55 hover:bg-slate-50/70 dark:hover:bg-[#171c29] transition-colors cursor-pointer text-left"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="font-display text-sm font-semibold text-[#11141c] dark:text-white">
-                            {starter.title}
-                          </h3>
-                          <span
-                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border ${preset.accentBgClass} ${preset.accentBorderClass} ${preset.accentTextClass}`}
-                          >
-                            <ModelPresetIcon icon={preset.icon} className="h-3.5 w-3.5" />
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-[#9298a8] leading-relaxed">
-                          {starter.subtitle}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <>
-                {hasMoreMessages && (
-                  <div className="flex justify-center">
-                    <button
-                      type="button"
-                      disabled={loadingOlder}
-                      onClick={() => void handleLoadOlderMessages()}
-                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#131722] px-4 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#6366f1]/60 disabled:opacity-50 cursor-pointer"
-                    >
-                      {loadingOlder && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      <span>{loadingOlder ? 'Loading...' : 'Load earlier messages'}</span>
-                    </button>
-                  </div>
-                )}
-
-                {messages.map((msg, idx) => (
-                  <ChatMessageRow
-                    key={msg.id}
-                    msg={msg}
-                    isLast={idx === messages.length - 1}
-                    isStreaming={isStreaming}
-                    profile={profile}
-                    copiedId={copiedId}
-                    speakingId={speakingId}
-                    speakingLoadingId={speakingLoadingId}
-                    isEditing={editingMsgId === msg.id}
-                    editingText={editingMsgId === msg.id ? editingMsgText : ''}
-                    onChangeEditingText={setEditingMsgText}
-                    onCancelEdit={handleCancelEdit}
-                    onSaveEdit={(m) => void handleSaveEditedMessage(m)}
-                    onStartEdit={handleStartEdit}
-                    onCopy={(id, text) => void handleCopyMessage(id, text)}
-                    onSpeak={handleSpeakRow}
-                    onPreviewHtml={handlePreviewHtml}
-                    onRegenerate={() => void handleRegenerate()}
-                    onResumePartial={handleResumePartial}
-                  />
-                ))}
-              </>
-            )}
-
-            {isStreaming && (
-              <div className="flex gap-3 justify-start">
-                <div className="pt-1 shrink-0">
-                  <OALogo size={28} showWordmark={false} />
-                </div>
-                <div className="flex-1 min-w-0 space-y-1.5">
-                  <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#131722] px-5 py-4 overflow-hidden">
-                    {streamingContent ? (
-                      <MarkdownMessage
-                        content={streamingContent}
-                        onPreviewHtml={handlePreviewHtml}
-                        isStreaming
-                      />
-                    ) : (
-                      <div className="flex items-center gap-2.5 text-sm text-slate-500 dark:text-[#9298a8]">
-                        <span className="h-4 w-4 rounded-full border-2 border-[#6366f1] border-t-transparent animate-spin shrink-0" />
-                        <span>
-                          Thinking with {streamPresetRef.current.name}
-                          {chatMode === 'coding' ? ' · Coding Mode' : ''}...
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between px-1 text-[11px] font-mono tabular-nums text-[#9298a8]">
-                    <span>
-                      {streamPresetRef.current.name} · {(streamElapsedMs / 1000).toFixed(1)}s
-                      {streamingContent ? ` · ${streamingContent.length.toLocaleString()} chars` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleStop}
-                      className="text-red-500 dark:text-red-400 hover:underline font-sans font-medium cursor-pointer"
-                    >
-                      Stop generating
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {chatError && (
+            {/* More Options Popover — Keeps Every Existing Control Accessible Without Clutter */}
+            {moreMenuOpen && (
               <div
-                role="alert"
-                className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-3"
+                role="menu"
+                className="absolute right-0 mt-2.5 w-72 rounded-2xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[var(--oa-sidebar-bg)] shadow-2xl shadow-black/50 p-2 z-50 space-y-2"
               >
-                <span className="flex-1 min-w-[200px] leading-relaxed">{chatError}</span>
-                <div className="flex items-center gap-2 shrink-0">
-                  {lastFailedAttempt && !isStreaming && (
+                {/* Model Picker */}
+                <div className="px-1.5 pt-1">
+                  <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-[#A5A6AF]">
+                    Model
+                  </div>
+                  <ModelSelector
+                    selected={selectedPreset}
+                    onSelect={(preset) => {
+                      handleSelectPreset(preset);
+                      setMoreMenuOpen(false);
+                    }}
+                    allowV2={allowV2}
+                    providerStatuses={providerStatuses}
+                    compact
+                    align="right"
+                    onLockedSelect={() => {
+                      setMoreMenuOpen(false);
+                      setUpgradePrompt(true);
+                    }}
+                  />
+                </div>
+
+                {/* Chat / Coding Mode Switch */}
+                <div className="px-1.5">
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 dark:bg-[var(--oa-chat-bg)] p-1">
                     <button
                       type="button"
-                      onClick={handleRetryFailed}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#5865f2] hover:bg-[#4f5be0] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                      onClick={() => setChatMode('chat')}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        chatMode === 'chat'
+                          ? 'bg-white dark:bg-[var(--oa-composer-bg)] text-[#11141c] dark:text-white shadow-sm'
+                          : 'text-slate-500 dark:text-[#A5A6AF]'
+                      }`}
                     >
-                      <RotateCcw className="h-3 w-3" />
-                      <span>Retry</span>
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      <span>Chat</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChatMode('coding')}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        chatMode === 'coding'
+                          ? 'bg-white dark:bg-[var(--oa-composer-bg)] text-[#11141c] dark:text-white shadow-sm'
+                          : 'text-slate-500 dark:text-[#A5A6AF]'
+                      }`}
+                    >
+                      <Code2 className="h-3.5 w-3.5" />
+                      <span>Coding</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-200 dark:border-white/[0.08] pt-1 space-y-0.5">
+                  {messages.length > 0 && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleExportConversation}
+                      className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                    >
+                      <Download className="h-4 w-4 text-[#A5A6AF]" />
+                      <span>Export Chat</span>
                     </button>
                   )}
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
-                      setChatError(null);
-                      setLastFailedAttempt(null);
+                      setMoreMenuOpen(false);
+                      navigate('/history');
                     }}
-                    className="p-1 hover:opacity-75 cursor-pointer"
-                    aria-label="Dismiss error"
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
                   >
-                    <X className="h-4 w-4" />
+                    <History className="h-4 w-4 text-[#A5A6AF]" />
+                    <span>All History</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      navigate('/plugins');
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    <Puzzle className="h-4 w-4 text-[#A5A6AF]" />
+                    <span>Plugins</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      navigate('/profile');
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <User className="h-4 w-4 text-[#A5A6AF] shrink-0" />
+                      <span className="truncate">{profile.displayName}</span>
+                    </span>
+                    <span className="text-[11px] font-mono text-[#A5A6AF] tabular-nums">
+                      {usedToday}/{isAdmin ? '∞' : activePlan.dailyMessageLimit}
+                    </span>
+                  </button>
+
+                  {conversations.length > 0 && (
+                    <div className="px-1 pt-0.5">
+                      {!confirmClearAll ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearAll(true)}
+                          className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-sm text-red-500 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          <span>Clear All Chats</span>
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-1.5 px-1 py-1">
+                          <button
+                            type="button"
+                            disabled={clearingAll}
+                            onClick={() => void handleClearAllChats()}
+                            className="flex-1 rounded-lg bg-red-600 hover:bg-red-700 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+                          >
+                            {clearingAll ? 'Clearing...' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmClearAll(false)}
+                            className="rounded-lg border border-white/[0.14] px-3 py-1.5 text-xs text-white cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-slate-200 dark:border-white/[0.08] pt-1.5 px-1.5 flex items-center justify-between">
+                  <ThemeToggle />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      void logout().then(() => navigate('/'));
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-[#A5A6AF] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>Logout</span>
                   </button>
                 </div>
               </div>
             )}
-
-            <div ref={messagesEndRef} />
           </div>
+        </header>
+
+        {/* Connection Dropped Notice */}
+        {!isOnline && (
+          <div
+            role="status"
+            className="shrink-0 mx-4 mt-1 flex items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-300"
+          >
+            <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            <span>Offline — your unsent draft and loaded chats stay safe.</span>
+          </div>
+        )}
+
+        {/* Messages / Minimal Centered Empty State */}
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleViewportScroll}
+          className="relative flex-1 overflow-y-auto px-4 sm:px-6"
+        >
+          {messages.length === 0 && !isStreaming && !chatError ? (
+            <div className="h-full flex flex-col items-center justify-center pb-12 text-center select-none">
+              <div className="relative flex items-center justify-center">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute h-28 w-28 rounded-full bg-gradient-to-tr from-indigo-500/25 via-sky-400/20 to-indigo-400/20 blur-2xl"
+                />
+                <OALogo size={64} showWordmark={false} variant="gradient" className="relative" />
+              </div>
+              <h1 className="mt-5 font-display text-[22px] sm:text-2xl font-medium tracking-tight text-[#11141c] dark:text-white">
+                Ask Your AI
+              </h1>
+            </div>
+          ) : (
+            <div className="mx-auto max-w-3xl py-4 space-y-6">
+              {hasMoreMessages && (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    disabled={loadingOlder}
+                    onClick={() => void handleLoadOlderMessages()}
+                    className="inline-flex items-center gap-2 rounded-full oa-glass-btn px-4 py-1.5 text-xs font-medium text-slate-700 dark:text-white disabled:opacity-50 cursor-pointer"
+                  >
+                    {loadingOlder && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>{loadingOlder ? 'Loading...' : 'Load earlier messages'}</span>
+                  </button>
+                </div>
+              )}
+
+              {messages.map((msg, idx) => (
+                <ChatMessageRow
+                  key={msg.id}
+                  msg={msg}
+                  isLast={idx === messages.length - 1}
+                  isStreaming={isStreaming}
+                  profile={profile}
+                  copiedId={copiedId}
+                  speakingId={speakingId}
+                  speakingLoadingId={speakingLoadingId}
+                  isEditing={editingMsgId === msg.id}
+                  editingText={editingMsgId === msg.id ? editingMsgText : ''}
+                  onChangeEditingText={setEditingMsgText}
+                  onCancelEdit={handleCancelEdit}
+                  onSaveEdit={(m) => void handleSaveEditedMessage(m)}
+                  onStartEdit={handleStartEdit}
+                  onCopy={(id, text) => void handleCopyMessage(id, text)}
+                  onSpeak={handleSpeakRow}
+                  onPreviewHtml={handlePreviewHtml}
+                  onRegenerate={() => void handleRegenerate()}
+                  onResumePartial={handleResumePartial}
+                />
+              ))}
+
+              {isStreaming && (
+                <div className="flex gap-3 justify-start">
+                  <div className="pt-0.5 shrink-0">
+                    <OALogo size={28} showWordmark={false} variant="gradient" />
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="px-1 py-0.5 overflow-hidden">
+                      {streamingContent ? (
+                        <MarkdownMessage
+                          content={streamingContent}
+                          onPreviewHtml={handlePreviewHtml}
+                          isStreaming
+                        />
+                      ) : (
+                        <div className="flex items-center gap-2.5 text-sm text-slate-500 dark:text-[#A5A6AF]">
+                          <span className="h-4 w-4 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin shrink-0" />
+                          <span>Thinking with {streamPresetRef.current.name}...</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between px-1 text-[11px] font-mono tabular-nums text-[#A5A6AF]">
+                      <span>
+                        {streamPresetRef.current.name} · {(streamElapsedMs / 1000).toFixed(1)}s
+                        {streamingContent
+                          ? ` · ${streamingContent.length.toLocaleString()} chars`
+                          : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleStop}
+                        className="text-red-400 hover:underline font-sans font-medium cursor-pointer"
+                      >
+                        Stop
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {chatError &&
+                (() => {
+                  const isAuthErr = /please sign in|session expired|sign in again/i.test(chatError);
+                  return (
+                    <div
+                      role="alert"
+                      className="rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-200 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <span className="flex-1 min-w-[200px] leading-relaxed">{chatError}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isAuthErr ? (
+                          <button
+                            type="button"
+                            onClick={() => navigate('/login')}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-[#25262B] cursor-pointer"
+                          >
+                            <span>Sign In</span>
+                          </button>
+                        ) : (
+                          lastFailedAttempt &&
+                          !isStreaming && (
+                            <button
+                              type="button"
+                              onClick={handleRetryFailed}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#25262B] cursor-pointer"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Retry</span>
+                            </button>
+                          )
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatError(null);
+                            setLastFailedAttempt(null);
+                          }}
+                          className="p-1 hover:opacity-75 cursor-pointer"
+                          aria-label="Dismiss error"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              <div ref={messagesEndRef} />
+            </div>
+          )}
 
           {showScrollBottom && messages.length > 0 && (
             <button
               type="button"
               onClick={() => scrollToBottom('smooth')}
               aria-label="Jump to latest message"
-              className="sticky bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-white/[0.14] bg-white dark:bg-[#141822] px-3.5 py-1.5 text-xs font-medium text-[#11141c] dark:text-white shadow-lg hover:border-[#6366f1] cursor-pointer"
+              className="sticky bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full oa-glass-btn px-3.5 py-1.5 text-xs font-medium text-[#11141c] dark:text-white cursor-pointer"
             >
               <ArrowDown className="h-3.5 w-3.5" />
               <span>Latest</span>
@@ -1976,7 +1821,7 @@ export function ChatPage() {
           )}
         </div>
 
-        {/* Isolated Floating Composer */}
+        {/* Fixed Floating Charcoal Input Bar */}
         <ChatComposer
           ref={composerRef}
           conversationKey={activeConversationId ?? 'new'}
@@ -2009,12 +1854,12 @@ export function ChatPage() {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#141822] p-6">
-            <h2 className="font-display text-xl font-bold text-[#11141c] dark:text-white">
+          <div className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[var(--oa-sidebar-bg)] p-6 shadow-2xl">
+            <h2 className="font-display text-xl font-semibold text-[#11141c] dark:text-white">
               Unlock Pro Models
             </h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-[#9298a8]">
-              OA Reasoning, Helios Pro, and Veritas Studio are included with the Premium Plan and give you deeper coding accuracy and higher daily limits.
+            <p className="mt-2 text-sm text-slate-600 dark:text-[#A5A6AF]">
+              OA Reasoning, Helios Pro, and Veritas Studio are included with the Premium Plan for deeper coding accuracy and higher daily limits.
             </p>
             <div className="mt-6 flex items-center gap-3">
               <button
@@ -2023,14 +1868,14 @@ export function ChatPage() {
                   setUpgradePrompt(false);
                   navigate('/upgrade');
                 }}
-                className="flex-1 rounded-xl oa-gradient-bg py-2.5 text-sm font-semibold text-white cursor-pointer"
+                className="flex-1 rounded-full bg-[#25262B] dark:bg-white py-2.5 text-sm font-semibold text-white dark:text-[#25262B] cursor-pointer"
               >
                 View Premium Plan
               </button>
               <button
                 type="button"
                 onClick={() => setUpgradePrompt(false)}
-                className="rounded-xl border border-slate-300 dark:border-white/[0.1] px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="rounded-full oa-glass-btn px-5 py-2.5 text-sm font-medium text-[#11141c] dark:text-white cursor-pointer"
               >
                 Close
               </button>

@@ -87,8 +87,8 @@ function ChatMessageRowBase({
   return (
     <div className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}>
       {!isUser && (
-        <div className="pt-1 shrink-0">
-          <OALogo size={28} showWordmark={false} />
+        <div className="pt-0.5 shrink-0">
+          <OALogo size={28} showWordmark={false} variant="gradient" />
         </div>
       )}
 
@@ -100,8 +100,8 @@ function ChatMessageRowBase({
         <div
           className={
             isUser
-              ? 'rounded-2xl rounded-tr-sm bg-[#5865f2] text-white px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words max-w-full overflow-hidden shadow-sm'
-              : 'rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#131722] px-5 py-4 max-w-full overflow-hidden'
+              ? 'rounded-[22px] rounded-tr-md bg-[#1e2027] dark:bg-[var(--oa-composer-bg)] text-white border border-black/[0.08] dark:border-white/[0.08] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words max-w-full overflow-hidden shadow-sm'
+              : 'rounded-2xl border border-slate-200 dark:border-transparent bg-white dark:bg-transparent px-4 py-3 dark:px-1 dark:py-0.5 max-w-full overflow-hidden'
           }
         >
           {attachments.length > 0 && (
@@ -113,7 +113,7 @@ function ChatMessageRowBase({
                     href={att.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="block overflow-hidden rounded-xl border border-white/20 bg-black/20 hover:opacity-95 transition-opacity"
+                    className="block overflow-hidden rounded-xl border border-white/15 bg-black/20 hover:opacity-95 transition-opacity"
                   >
                     <img
                       src={att.url}
@@ -128,7 +128,7 @@ function ChatMessageRowBase({
                     href={att.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-black/15 px-2.5 py-1.5 text-xs text-white/95 hover:bg-black/25"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/20 px-2.5 py-1.5 text-xs text-white/95 hover:bg-black/30"
                   >
                     <FileText className="h-3.5 w-3.5 shrink-0" />
                     <span className="max-w-[160px] truncate">{att.name}</span>
@@ -144,20 +144,20 @@ function ChatMessageRowBase({
                 value={editingText}
                 onChange={(e) => onChangeEditingText(e.target.value)}
                 rows={3}
-                className="w-full rounded-lg bg-black/20 border border-white/25 px-3 py-2 text-sm text-white focus:outline-none"
+                className="w-full rounded-xl bg-black/25 border border-white/20 px-3 py-2 text-sm text-white focus:outline-none"
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={onCancelEdit}
-                  className="px-2.5 py-1 text-xs rounded-md bg-white/15 hover:bg-white/25 cursor-pointer"
+                  className="px-3 py-1 text-xs rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={() => onSaveEdit(msg)}
-                  className="px-2.5 py-1 text-xs font-semibold rounded-md bg-white text-[#424ec7] cursor-pointer"
+                  className="px-3 py-1 text-xs font-semibold rounded-lg bg-white text-[#25262B] cursor-pointer"
                 >
                   Save &amp; Resend
                 </button>
@@ -169,15 +169,15 @@ function ChatMessageRowBase({
             <>
               <MarkdownMessage content={msg.content} onPreviewHtml={onPreviewHtml} />
               {msg.partial && (
-                <p className="mt-3 pt-2.5 border-t border-slate-200 dark:border-white/[0.07] text-[11px] text-amber-600 dark:text-amber-400">
-                  Partial response saved — click Continue to pick up where this stopped.
+                <p className="mt-3 pt-2.5 border-t border-slate-200 dark:border-white/[0.08] text-[11px] text-amber-600 dark:text-amber-400">
+                  Partial response saved — tap Continue to pick up where this stopped.
                 </p>
               )}
             </>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-slate-500 dark:text-[#9298a8]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-slate-500 dark:text-[#A5A6AF]">
           <span className="font-mono tabular-nums">
             {msg.model === 'OA_AI_V2' ? 'OA Pro' : 'OA Core'}
             {formattedTime ? ` · ${formattedTime}` : ''}

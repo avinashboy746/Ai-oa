@@ -49,6 +49,7 @@ interface ModelSelectorProps {
   providerStatuses: ProviderStatus[];
   compact?: boolean;
   direction?: 'down' | 'up';
+  align?: 'left' | 'right';
   onLockedSelect?: (preset: ModelPreset) => void;
 }
 
@@ -59,6 +60,7 @@ export function ModelSelector({
   providerStatuses,
   compact = false,
   direction = 'down',
+  align = 'left',
   onLockedSelect,
 }: ModelSelectorProps) {
   const [open, setOpen] = useState(false);
@@ -99,8 +101,12 @@ export function ModelSelector({
 
   const menuPlacement =
     direction === 'up'
-      ? 'bottom-full left-0 mb-2 origin-bottom-left'
-      : 'top-full left-0 mt-2 origin-top-left';
+      ? align === 'right'
+        ? 'bottom-full right-0 mb-2 origin-bottom-right'
+        : 'bottom-full left-0 mb-2 origin-bottom-left'
+      : align === 'right'
+        ? 'top-full right-0 mt-2 origin-top-right'
+        : 'top-full left-0 mt-2 origin-top-left';
 
   return (
     <div ref={rootRef} className="relative">

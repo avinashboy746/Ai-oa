@@ -12,6 +12,14 @@ import {
   type ChatTurnInput,
 } from './server/aiAdapters.ts';
 import { validateAndCleanJsonl } from './server/datasetValidator.ts';
+import { isFirebaseAuthConfigured, verifyFirebaseIdToken } from './server/firebaseVerify.ts';
+import {
+  STATE_COOKIE_NAME,
+  consumeOAuthState,
+  createOAuthState,
+  getRedirectUri,
+  renderOAuthCallbackHtml,
+} from './server/oauthHelpers.ts';
 import {
   createRateLimiter,
   sanitizeStringInput,
@@ -27,6 +35,7 @@ import {
   decryptApiKey,
   encryptApiKey,
   findMessageByClientId,
+  findOrCreateOAuthUser,
   getDb,
   getTodayDateKey,
   getUserFromAuthHeader,
@@ -35,6 +44,7 @@ import {
   hashPassword,
   isAdminSetupRequired,
   isValidEmail,
+  linkDiscordToUser,
   loginAccount,
   makeInitials,
   maskApiKey,
@@ -94,10 +104,17 @@ function isSecureRequest(req: Request): boolean {
 
 function setSessionCookie(req: Request, res: Response, token: string): void {
   const maxAgeSec = 60 * 60 * 24 * 30;
+  const isVercelSameOrigin = Boolean(process.env['VERCEL']);
   if (isSecureRequest(req)) {
+    // On same-origin production (Vercel), SameSite=Lax is rock-solid across all mobile browsers.
+    // On cross-origin iframe previews (AI Studio), unpartitioned SameSite=None is required so
+    // OAuth popups (Discord) and the preview iframe share the exact same cookie jar.
+    const attrs = isVercelSameOrigin
+      ? 'HttpOnly; Secure; SameSite=Lax'
+      : 'HttpOnly; Secure; SameSite=None';
     res.append(
       'Set-Cookie',
-      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`,
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; ${attrs}`,
     );
   } else {
     res.append(
@@ -108,11 +125,12 @@ function setSessionCookie(req: Request, res: Response, token: string): void {
 }
 
 function clearSessionCookie(req: Request, res: Response): void {
+  const isVercelSameOrigin = Boolean(process.env['VERCEL']);
   if (isSecureRequest(req)) {
-    res.append(
-      'Set-Cookie',
-      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`,
-    );
+    const attrs = isVercelSameOrigin
+      ? 'HttpOnly; Secure; SameSite=Lax'
+      : 'HttpOnly; Secure; SameSite=None';
+    res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; ${attrs}`);
   } else {
     res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
   }
@@ -419,54 +437,13 @@ app.delete('/api/reviews/:id', (req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
-// ---------- Direct Username/Email + Password Auth ----------
-app.post('/api/auth/register', authLimiter, (req: Request, res: Response) => {
-  const db = getDb();
-  if (!db.settings.allowSignups) {
-    res.status(403).json({ error: 'New account registrations are currently paused.' });
-    return;
-  }
-  const body = (req.body ?? {}) as {
-    username?: unknown;
-    email?: unknown;
-    password?: unknown;
-  };
-  const username = typeof body.username === 'string' ? body.username : '';
-  const email = typeof body.email === 'string' ? body.email : '';
-  const password = typeof body.password === 'string' ? body.password : '';
-
-  const result = registerAccount({ username, email, password });
-  if ('error' in result) {
-    res.status(result.status).json({ error: result.error });
-    return;
-  }
-  const sessionToken = createSession(result.user.uid);
-  setSessionCookie(req, res, sessionToken);
-  res.status(201).json({ user: result.user, token: result.token });
+// ---------- Password Auth Disabled (Google & Discord OAuth Only) ----------
+app.post('/api/auth/register', authLimiter, (_req: Request, res: Response) => {
+  res.status(410).json({ error: 'Password registration is disabled. Please continue with Google or Discord.' });
 });
 
-app.post('/api/auth/login', authLimiter, (req: Request, res: Response) => {
-  const body = (req.body ?? {}) as {
-    identifier?: unknown;
-    email?: unknown;
-    password?: unknown;
-  };
-  const identifier =
-    typeof body.identifier === 'string'
-      ? body.identifier
-      : typeof body.email === 'string'
-        ? body.email
-        : '';
-  const password = typeof body.password === 'string' ? body.password : '';
-
-  const result = loginAccount(identifier, password);
-  if ('error' in result) {
-    res.status(result.status).json({ error: result.error });
-    return;
-  }
-  const sessionToken = createSession(result.user.uid);
-  setSessionCookie(req, res, sessionToken);
-  res.json({ user: result.user, token: result.token });
+app.post('/api/auth/login', authLimiter, (_req: Request, res: Response) => {
+  res.status(410).json({ error: 'Password login is disabled. Please continue with Google or Discord.' });
 });
 
 app.post('/api/auth/logout', (req: Request, res: Response) => {
@@ -478,13 +455,258 @@ app.post('/api/auth/logout', (req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
+// ---------- Social Auth: Provider Status, Firebase Google Login & Discord OAuth 2.0 ----------
+const DISCORD_AUTHORIZE_URL = 'https://discord.com/api/oauth2/authorize';
+const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
+const DISCORD_USER_URL = 'https://discord.com/api/users/@me';
+
+function getDiscordStateCookieOptions(req: Request) {
+  const secure = isSecureRequest(req);
+  const isVercelSameOrigin = Boolean(process.env['VERCEL']);
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: (secure && !isVercelSameOrigin ? 'none' : 'lax') as 'none' | 'lax',
+    path: '/auth/callback',
+  };
+}
+
+app.get('/api/auth/providers', (_req: Request, res: Response) => {
+  const discordConfigured = Boolean(
+    process.env['DISCORD_CLIENT_ID']?.trim() && process.env['DISCORD_CLIENT_SECRET']?.trim(),
+  );
+  res.json({
+    google: isFirebaseAuthConfigured(),
+    discord: discordConfigured,
+    discordRedirectUri: getRedirectUri('/auth/callback'),
+  });
+});
+
+app.post('/api/auth/firebase', authLimiter, async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { idToken?: unknown };
+  const idToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
+  if (!idToken || idToken.length > 8192) {
+    res.status(400).json({ error: 'A valid Google sign-in token is required.' });
+    return;
+  }
+  if (!isFirebaseAuthConfigured()) {
+    res.status(503).json({ error: 'Firebase Google Sign-In is not configured on the server.' });
+    return;
+  }
+  try {
+    const decoded = await verifyFirebaseIdToken(idToken);
+    if (!decoded.email || decoded.email_verified !== true) {
+      res.status(403).json({ error: 'Your Google account email must be verified to sign in.' });
+      return;
+    }
+    const result = findOrCreateOAuthUser({
+      provider: 'google',
+      providerId: decoded.uid,
+      email: decoded.email,
+      emailVerified: true,
+      displayName: decoded.name || decoded.email.split('@')[0] || 'Google User',
+      avatarUrl: typeof decoded.picture === 'string' ? decoded.picture : undefined,
+    });
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    const sessionToken = createSession(result.user.uid);
+    setSessionCookie(req, res, sessionToken);
+    res.json({ user: result.user, token: result.token });
+  } catch (err) {
+    console.error('[OA AI] Firebase token verification failed:', err);
+    res.status(401).json({ error: 'Google sign-in could not be verified. Please try again.' });
+  }
+});
+
+app.get(['/api/auth/discord/url', '/api/auth/url'], authLimiter, (req: Request, res: Response) => {
+  const clientId = process.env['DISCORD_CLIENT_ID']?.trim();
+  const clientSecret = process.env['DISCORD_CLIENT_SECRET']?.trim();
+  if (!clientId || !clientSecret) {
+    res.status(500).json({
+      error:
+        'Discord login is not configured yet. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET in Settings > Secrets.',
+    });
+    return;
+  }
+
+  const shouldLink = req.query['mode'] === 'link';
+  const currentUser = shouldLink ? getAuthenticatedUser(req) : null;
+  if (shouldLink && !currentUser) {
+    res.status(401).json({ error: 'Please sign in first to link your Discord account.' });
+    return;
+  }
+
+  const { state, nonce } = createOAuthState(currentUser?.uid);
+  res.cookie(STATE_COOKIE_NAME, nonce, {
+    ...getDiscordStateCookieOptions(req),
+    maxAge: 10 * 60 * 1000,
+  });
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: getRedirectUri('/auth/callback'),
+    response_type: 'code',
+    scope: 'identify email',
+    state,
+    prompt: 'consent',
+  });
+  res.json({ url: `${DISCORD_AUTHORIZE_URL}?${params.toString()}` });
+});
+
+app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Response) => {
+  const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+  const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
+  const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+  const stateNonce = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
+
+  res.clearCookie(STATE_COOKIE_NAME, getDiscordStateCookieOptions(req));
+
+  const stateCheck = consumeOAuthState(state, stateNonce);
+  if (error || !code || !stateCheck.ok) {
+    res
+      .status(400)
+      .type('html')
+      .send(
+        renderOAuthCallbackHtml(
+          false,
+          error || 'Invalid or expired Discord login session. Please try again.',
+        ),
+      );
+    return;
+  }
+
+  const clientId = process.env['DISCORD_CLIENT_ID']?.trim() || '';
+  const clientSecret = process.env['DISCORD_CLIENT_SECRET']?.trim() || '';
+  if (!clientId || !clientSecret) {
+    res
+      .status(500)
+      .type('html')
+      .send(renderOAuthCallbackHtml(false, 'Discord OAuth credentials are missing on the server.'));
+    return;
+  }
+
+  try {
+    const tokenResp = await fetch(DISCORD_TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        redirect_uri: getRedirectUri('/auth/callback'),
+      }),
+    });
+
+    const tokenData = (await tokenResp.json()) as {
+      access_token?: string;
+      error?: string;
+      error_description?: string;
+    };
+    if (!tokenResp.ok || !tokenData.access_token) {
+      throw new Error(tokenData.error_description || tokenData.error || 'Discord token exchange failed');
+    }
+
+    const userResp = await fetch(DISCORD_USER_URL, {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    const discordUser = (await userResp.json()) as {
+      id?: string;
+      username?: string;
+      global_name?: string | null;
+      avatar?: string | null;
+      email?: string | null;
+      verified?: boolean;
+    };
+    if (!userResp.ok || !discordUser.id || !discordUser.username) {
+      throw new Error('Could not read Discord profile.');
+    }
+
+    const avatarUrl = discordUser.avatar
+      ? `https://cdn.discordapp.com/avatars/${discordUser.id}/${discordUser.avatar}.png?size=256`
+      : undefined;
+    const displayName = discordUser.global_name || discordUser.username;
+
+    if (stateCheck.linkUid) {
+      const linked = linkDiscordToUser(stateCheck.linkUid, {
+        id: discordUser.id,
+        username: discordUser.username,
+        avatarUrl,
+      });
+      if ('error' in linked) {
+        res.status(linked.status).type('html').send(renderOAuthCallbackHtml(false, linked.error));
+        return;
+      }
+      const sessionToken = createSession(linked.user.uid);
+      setSessionCookie(req, res, sessionToken);
+      res.type('html').send(renderOAuthCallbackHtml(true));
+      return;
+    }
+
+    const emailVerified = Boolean(discordUser.email && discordUser.verified);
+    const email = emailVerified
+      ? String(discordUser.email)
+      : `discord-${discordUser.id}@discord.local`;
+
+    const result = findOrCreateOAuthUser({
+      provider: 'discord',
+      providerId: discordUser.id,
+      email,
+      emailVerified,
+      displayName,
+      discordUsername: discordUser.username,
+      avatarUrl,
+    });
+    if ('error' in result) {
+      res.status(result.status).type('html').send(renderOAuthCallbackHtml(false, result.error));
+      return;
+    }
+
+    const sessionToken = createSession(result.user.uid);
+    setSessionCookie(req, res, sessionToken);
+    res.type('html').send(renderOAuthCallbackHtml(true));
+  } catch (err) {
+    console.error('[OA AI] Discord OAuth callback error:', err);
+    // Avoid 502/503/504: AI Studio's Nginx proxy intercepts them with warmup.html.
+    res
+      .status(500)
+      .type('html')
+      .send(renderOAuthCallbackHtml(false, 'Discord sign-in failed. Please try again.'));
+  }
+});
+
+app.post('/api/auth/discord/disconnect', (req: Request, res: Response) => {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  if (user.authProvider === 'discord' && !user.googleUid) {
+    res.status(400).json({
+      error: 'You cannot disconnect Discord because it is your only sign-in method.',
+    });
+    return;
+  }
+  const db = getDb();
+  delete user.discordId;
+  delete user.discordUsername;
+  delete user.discordAvatar;
+  delete user.discordConnectedAt;
+  user.updatedAt = new Date().toISOString();
+  appendAuditLog(user.uid, 'discord_disconnected', 'user', user.uid, 'Disconnected Discord account');
+  saveDb();
+  res.json({ user: toPublicUser(user) });
+});
+
 app.get('/api/auth/session', (req: Request, res: Response) => {
   const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
   if (typeof cookieToken === 'string' && cookieToken.length >= 20) {
     const refreshed = refreshSession(cookieToken);
     if (refreshed) {
       if (refreshed.renewed) {
-        setSessionCookie(req, res, cookieToken);
+        setSessionCookie(req, res, refreshed.token || cookieToken);
       }
       resetDailyIfNeeded(refreshed.user);
       res.json({ authenticated: true, renewed: refreshed.renewed, user: toPublicUser(refreshed.user) });
@@ -507,7 +729,7 @@ app.post('/api/auth/refresh', (req: Request, res: Response) => {
     const refreshed = refreshSession(cookieToken);
     if (refreshed) {
       user = refreshed.user;
-      if (refreshed.renewed) setSessionCookie(req, res, cookieToken);
+      if (refreshed.renewed) setSessionCookie(req, res, refreshed.token || cookieToken);
     }
   }
   if (!user) {

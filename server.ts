@@ -689,7 +689,6 @@ app.post('/api/auth/discord/disconnect', (req: Request, res: Response) => {
     });
     return;
   }
-  const db = getDb();
   delete user.discordId;
   delete user.discordUsername;
   delete user.discordAvatar;
@@ -2713,7 +2712,10 @@ export { app };
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
   if (process.env['NODE_ENV'] !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
+    const viteSpecifier = 'vite';
+    const { createServer: createViteServer } = (await import(
+      /* @vite-ignore */ viteSpecifier
+    )) as typeof import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',

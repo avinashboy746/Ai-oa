@@ -28,9 +28,9 @@ if (typeof window !== 'undefined') {
 
   // Register SW safely without force-reloading an active chat or streaming response
   registerSW({
-    immediate: false,
+    immediate: true,
     onNeedRefresh() {
-      // Defer refresh to the user's next natural navigation/reload
+      // Updated worker activates automatically on next load/navigation
     },
     onRegisterError(err) {
       console.warn('[OA AI] Service worker registration skipped:', err);

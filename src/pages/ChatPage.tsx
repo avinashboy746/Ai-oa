@@ -33,6 +33,7 @@ import { LivePreviewModal } from '../components/LivePreviewModal.tsx';
 import { MarkdownMessage } from '../components/MarkdownMessage.tsx';
 import { ModelSelector } from '../components/ModelSelector.tsx';
 import { OALogo } from '../components/OALogo.tsx';
+import { SocialAuthButtons } from '../components/SocialAuthButtons.tsx';
 import { ThemeToggle } from '../components/ThemeToggle.tsx';
 import { getTodayDateKey, useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
@@ -1180,28 +1181,19 @@ export function ChatPage() {
   if (!profile) {
     return (
       <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-[#f4f5f9] dark:bg-[var(--oa-chat-bg)] px-6 text-center">
-        <OALogo size={54} showWordmark={false} variant="gradient" />
-        <h1 className="mt-6 font-display text-2xl font-semibold text-[#11141c] dark:text-white">
-          Sign in to open OA AI
-        </h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-[#A5A6AF] max-w-sm">
-          Your conversations, saved drafts, and preferred models stay synced across every device.
-        </p>
-        <div className="mt-7 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate('/login')}
-            className="rounded-full bg-[#25262B] dark:bg-white px-7 py-2.5 text-sm font-semibold text-white dark:text-[#25262B] hover:opacity-90 transition-opacity cursor-pointer"
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/register')}
-            className="rounded-full oa-glass-btn px-7 py-2.5 text-sm font-medium text-[#11141c] dark:text-white cursor-pointer"
-          >
-            Create Account
-          </button>
+        <div className="w-full max-w-sm">
+          <div className="flex justify-center">
+            <OALogo size={54} showWordmark={false} variant="gradient" />
+          </div>
+          <h1 className="mt-6 font-display text-2xl font-semibold text-[#11141c] dark:text-white">
+            Sign in to open OA AI
+          </h1>
+          <p className="mt-2 text-sm text-slate-600 dark:text-[#A5A6AF]">
+            Continue with Google or Discord to open your dashboard.
+          </p>
+          <div className="mt-7 text-left">
+            <SocialAuthButtons onSuccess={() => navigate('/chat', true)} />
+          </div>
         </div>
       </div>
     );

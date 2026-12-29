@@ -298,9 +298,39 @@ app.post(
   }
 });
 
+function extractSessionTokens(req: Request): string[] {
+  const tokens: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw?: string) => {
+    if (!raw || typeof raw !== 'string') return;
+    const trimmed = raw.trim();
+    if (trimmed.length >= 20 && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      tokens.push(trimmed);
+    }
+  };
+
+  // Prefer all cookies parsed from raw Cookie header in reverse order (newest appended last)
+  const cookieHeader = req.headers.cookie;
+  if (typeof cookieHeader === 'string' && cookieHeader.includes(`${SESSION_COOKIE_NAME}=`)) {
+    const parts = cookieHeader.split(';');
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const part = parts[i].trim();
+      if (!part.startsWith(`${SESSION_COOKIE_NAME}=`)) continue;
+      const rawVal = part.slice(SESSION_COOKIE_NAME.length + 1);
+      try {
+        add(decodeURIComponent(rawVal));
+      } catch {
+        add(rawVal);
+      }
+    }
+  }
+  add(req.cookies?.[SESSION_COOKIE_NAME]);
+  return tokens;
+}
+
 function getAuthenticatedUser(req: Request): StoredUser | null {
-  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
-  if (typeof cookieToken === 'string' && cookieToken.length >= 20) {
+  for (const cookieToken of extractSessionTokens(req)) {
     const fromCookie = getUserFromSessionToken(cookieToken);
     if (fromCookie) return fromCookie;
   }
@@ -736,8 +766,8 @@ app.post('/api/auth/discord/disconnect', (req: Request, res: Response) => {
 
 app.get('/api/auth/session', (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
-  if (typeof cookieToken === 'string' && cookieToken.length >= 20) {
+  const cookieTokens = extractSessionTokens(req);
+  for (const cookieToken of cookieTokens) {
     const refreshed = refreshSession(cookieToken);
     if (refreshed) {
       if (refreshed.renewed) {
@@ -750,7 +780,11 @@ app.get('/api/auth/session', (req: Request, res: Response) => {
   }
   const user = getAuthenticatedUser(req);
   if (!user) {
-    res.status(401).json({ authenticated: false, user: null });
+    const reason = cookieTokens.length > 0 ? 'invalid_session' : 'no_cookie';
+    if (process.env['VERCEL'] && reason === 'invalid_session') {
+      console.warn('[OA AI] /api/auth/session rejected cookie(s):', { count: cookieTokens.length });
+    }
+    res.status(401).json({ authenticated: false, user: null, reason });
     return;
   }
   resetDailyIfNeeded(user);
@@ -759,13 +793,13 @@ app.get('/api/auth/session', (req: Request, res: Response) => {
 
 app.post('/api/auth/refresh', (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
   let user: StoredUser | null = null;
-  if (typeof cookieToken === 'string' && cookieToken.length >= 20) {
+  for (const cookieToken of extractSessionTokens(req)) {
     const refreshed = refreshSession(cookieToken);
     if (refreshed) {
       user = refreshed.user;
       if (refreshed.renewed) setSessionCookie(req, res, refreshed.token || cookieToken);
+      break;
     }
   }
   if (!user) {

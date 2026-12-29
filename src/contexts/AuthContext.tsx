@@ -7,7 +7,11 @@ import {
   type ReactNode,
 } from 'react';
 import { ApiError, apiFetch, getAuthToken, setAuthToken } from '../lib/api.ts';
-import { signInWithGooglePopup, signOutFirebaseQuietly } from '../lib/firebase.ts';
+import {
+  consumeGoogleRedirectResult,
+  signInWithGooglePopup,
+  signOutFirebaseQuietly,
+} from '../lib/firebase.ts';
 import {
   DEFAULT_MODEL_CONFIGS,
   DEFAULT_PLANS,
@@ -36,10 +40,10 @@ interface AuthContextValue {
   modelConfigs: ModelConfig[];
   plugins: PluginDefinition[];
   settings: SystemSettings;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: () => Promise<UserProfile | null>;
   refreshCatalog: () => Promise<void>;
   signInWithPassword: (identifier: string, password: string) => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<UserProfile>;
   registerAccount: (username: string, email: string, password: string) => Promise<void>;
   completeAdminSetup: (username: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -99,24 +103,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const refreshProfile = useCallback(async () => {
+  const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
     try {
       const data = await apiFetch<{ authenticated?: boolean; user: UserProfile }>(
         '/api/auth/session',
       );
       if (data.user) {
         applyUser(data.user);
-      } else {
-        setAuthToken(null);
-        applyUser(null);
+        return data.user;
       }
+      setAuthToken(null);
+      applyUser(null);
+      return null;
     } catch (err) {
       // Clear session only when the server explicitly rejects it (401/403).
       // Transient network hiccups or timeouts should not sign the user out.
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         setAuthToken(null);
         applyUser(null);
+        return null;
       }
+      return null;
     }
   }, [applyUser]);
 
@@ -142,11 +149,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const boot = async () => {
+      const redirectResult = await consumeGoogleRedirectResult();
+      if (redirectResult?.idToken) {
+        try {
+          const data = await apiFetch<{ token?: string; user: UserProfile }>(
+            '/api/auth/firebase',
+            {
+              method: 'POST',
+              body: JSON.stringify({ idToken: redirectResult.idToken }),
+            },
+          );
+          if (data.token) setAuthToken(data.token);
+          if (data.user) applyUser(data.user);
+          await refreshCatalog();
+          setAuthReady(true);
+          return;
+        } catch {
+          // Fall through to normal session check
+        }
+      }
       await Promise.all([refreshCatalog(), refreshProfile()]);
       setAuthReady(true);
     };
     void boot();
-  }, [refreshCatalog, refreshProfile]);
+  }, [applyUser, refreshCatalog, refreshProfile]);
 
   // Keep active user sessions alive across long coding sessions and reconnects
   useEffect(() => {
@@ -221,7 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyUser, refreshCatalog],
   );
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback(async (): Promise<UserProfile> => {
     const { idToken } = await signInWithGooglePopup();
     const data = await apiFetch<{ token?: string; user: UserProfile }>('/api/auth/firebase', {
       method: 'POST',
@@ -230,6 +256,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthToken(data.token || null);
     applyUser(data.user);
     await refreshCatalog();
+    return data.user;
   }, [applyUser, refreshCatalog]);
 
   const logout = useCallback(async () => {

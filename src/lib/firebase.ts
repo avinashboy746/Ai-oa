@@ -2,7 +2,9 @@ import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   getAuth,
+  getRedirectResult,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -127,6 +129,24 @@ export async function signInWithGooglePopup(): Promise<{ idToken: string; user: 
   // Best-effort sync to Firestore identity document without blocking session exchange
   void syncGoogleIdentityDoc(cred.user).catch(() => undefined);
   return { idToken, user: cred.user };
+}
+
+export async function signInWithGoogleRedirect(): Promise<void> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  await signInWithRedirect(auth, provider);
+}
+
+export async function consumeGoogleRedirectResult(): Promise<{ idToken: string; user: User } | null> {
+  try {
+    const cred = await getRedirectResult(auth);
+    if (!cred?.user) return null;
+    const idToken = await cred.user.getIdToken();
+    void syncGoogleIdentityDoc(cred.user).catch(() => undefined);
+    return { idToken, user: cred.user };
+  } catch {
+    return null;
+  }
 }
 
 export async function signOutFirebaseQuietly(): Promise<void> {

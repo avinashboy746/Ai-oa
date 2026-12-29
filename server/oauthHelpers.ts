@@ -33,6 +33,7 @@ function getStateSigningKey(): Buffer {
     process.env['OA_ENCRYPTION_KEY']?.trim() || '',
     process.env['GEMINI_API_KEY']?.trim() || '',
     process.env['VERCEL_PROJECT_ID']?.trim() || '',
+    process.env['VERCEL_PROJECT_PRODUCTION_URL']?.trim() || '',
   ]
     .filter(Boolean)
     .join('|');
@@ -184,13 +185,14 @@ export function consumeOAuthState(
 export function renderOAuthCallbackHtml(
   success: boolean,
   errorMessage?: string,
+  sessionToken?: string,
 ): string {
   const payload = success
-    ? { type: 'OAUTH_AUTH_SUCCESS' }
+    ? { type: 'OAUTH_AUTH_SUCCESS', ...(sessionToken ? { token: sessionToken } : {}) }
     : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Authentication failed' };
   const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
   const statusText = success
-    ? 'Authentication successful. This window will close automatically.'
+    ? 'Sign-in successful. Opening your OA AI dashboard...'
     : 'Authentication failed. You can close this window and try again.';
 
   return `<!doctype html>
@@ -200,11 +202,19 @@ export function renderOAuthCallbackHtml(
     <script>
       (function () {
         var msg = ${safeJson};
-        if (window.opener) {
-          window.opener.postMessage(msg, window.location.origin);
-          window.close();
+        var target = msg.type === 'OAUTH_AUTH_SUCCESS' ? '/chat' : '/login';
+        if (window.opener && !window.opener.closed) {
+          try {
+            window.opener.postMessage(msg, window.location.origin);
+          } catch (e) {}
+          try {
+            window.close();
+          } catch (e) {}
+          setTimeout(function () {
+            window.location.replace(target);
+          }, 400);
         } else {
-          window.location.href = msg.type === 'OAUTH_AUTH_SUCCESS' ? '/chat' : '/login';
+          window.location.replace(target);
         }
       })();
     </script>

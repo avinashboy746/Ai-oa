@@ -1,6 +1,8 @@
 import { ShieldCheck } from 'lucide-react';
+import { useEffect } from 'react';
 import { OALogo } from '../components/OALogo.tsx';
 import { SocialAuthButtons } from '../components/SocialAuthButtons.tsx';
+import { useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
 
 const CARD_BASE =
@@ -8,6 +10,13 @@ const CARD_BASE =
 
 function OAuthCard({ title, subtitle }: { title: string; subtitle: string }) {
   const { navigate } = useRouter();
+  const { profile, authReady } = useAuth();
+
+  useEffect(() => {
+    if (authReady && profile) {
+      navigate('/chat', true);
+    }
+  }, [authReady, profile, navigate]);
 
   return (
     <div className="min-h-[100dvh] flex items-center justify-center px-5 py-12 bg-[var(--oa-page-bg)] text-[#11141c] dark:text-white transition-colors">
@@ -25,7 +34,7 @@ function OAuthCard({ title, subtitle }: { title: string; subtitle: string }) {
         </div>
 
         <div className="mt-8">
-          <SocialAuthButtons onSuccess={() => navigate('/chat')} />
+          <SocialAuthButtons onSuccess={() => navigate('/chat', true)} />
         </div>
 
         <div className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-[var(--oa-text-muted)]">

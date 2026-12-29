@@ -1,7 +1,8 @@
 import { Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.tsx';
-import { apiFetch } from '../lib/api.ts';
+import { apiFetch, setAuthToken } from '../lib/api.ts';
+import { signInWithGoogleRedirect } from '../lib/firebase.ts';
 
 interface SocialAuthButtonsProps {
   onSuccess: () => void;
@@ -64,9 +65,27 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
       if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
         stopPolling();
         popupRef.current = null;
-        setActiveProvider(null);
         setError(null);
-        void Promise.all([refreshProfile(), refreshCatalog()]).then(() => onSuccess());
+        if (typeof event.data.token === 'string' && event.data.token.length >= 20) {
+          setAuthToken(event.data.token);
+        }
+        void (async () => {
+          try {
+            const [user] = await Promise.all([refreshProfile(), refreshCatalog()]);
+            if (user) {
+              setActiveProvider(null);
+              onSuccess();
+            } else {
+              setActiveProvider(null);
+              setError(
+                'Discord sign-in completed, but your browser session could not be verified. Please refresh and try again.',
+              );
+            }
+          } catch {
+            setActiveProvider(null);
+            setError('Could not load your account after Discord sign-in. Please try again.');
+          }
+        })();
       } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
         stopPolling();
         popupRef.current = null;
@@ -90,14 +109,27 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
     setError(null);
     setActiveProvider('google');
     try {
-      await signInWithGoogle();
-      onSuccess();
+      const user = await signInWithGoogle();
+      if (user) onSuccess();
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setError(null);
-      } else if (code === 'auth/popup-blocked') {
-        setError('Please allow popups for this site to sign in with Google.');
+      } else if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithGoogleRedirect();
+          return;
+        } catch {
+          setError('Please allow popups for this site to sign in with Google.');
+        }
+      } else if (code === 'auth/unauthorized-domain') {
+        const host = window.location.hostname;
+        setError(
+          `Google sign-in is blocked for "${host}". Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`,
+        );
       } else {
         setError(
           err instanceof Error ? err.message : 'Unable to sign in with Google. Please try again.',
@@ -125,23 +157,21 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
 
       popupRef.current = popup;
       stopPolling();
-      pollTimerRef.current = window.setInterval(async () => {
+      pollTimerRef.current = window.setInterval(() => {
         if (!popup.closed) return;
         stopPolling();
         popupRef.current = null;
-        setActiveProvider(null);
-        try {
-          const resp = await fetch('/api/auth/session', { credentials: 'include' });
-          if (resp.ok) {
-            const payload = (await resp.json()) as { authenticated?: boolean };
-            if (payload.authenticated) {
-              await Promise.all([refreshProfile(), refreshCatalog()]);
+        void (async () => {
+          try {
+            const [user] = await Promise.all([refreshProfile(), refreshCatalog()]);
+            setActiveProvider(null);
+            if (user) {
               onSuccess();
             }
+          } catch {
+            setActiveProvider(null);
           }
-        } catch {
-          // Ignore transient check errors on manual popup close
-        }
+        })();
       }, 500);
     } catch (err) {
       setActiveProvider(null);

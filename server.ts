@@ -467,7 +467,7 @@ function getDiscordStateCookieOptions(req: Request) {
     httpOnly: true,
     secure,
     sameSite: (secure && !isVercelSameOrigin ? 'none' : 'lax') as 'none' | 'lax',
-    path: '/auth/callback',
+    path: '/',
   };
 }
 
@@ -513,7 +513,7 @@ app.post('/api/auth/firebase', authLimiter, async (req: Request, res: Response) 
     }
     const sessionToken = createSession(result.user.uid);
     setSessionCookie(req, res, sessionToken);
-    res.json({ user: result.user, token: result.token });
+    res.json({ user: result.user, token: sessionToken });
   } catch (err) {
     console.error('[OA AI] Firebase token verification failed:', err);
     res.status(401).json({ error: 'Google sign-in could not be verified. Please try again.' });
@@ -550,7 +550,6 @@ app.get(['/api/auth/discord/url', '/api/auth/url'], authLimiter, (req: Request, 
     response_type: 'code',
     scope: 'identify email',
     state,
-    prompt: 'consent',
   });
   res.json({ url: `${DISCORD_AUTHORIZE_URL}?${params.toString()}` });
 });
@@ -644,7 +643,7 @@ app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Respons
       }
       const sessionToken = createSession(linked.user.uid);
       setSessionCookie(req, res, sessionToken);
-      res.type('html').send(renderOAuthCallbackHtml(true));
+      res.type('html').send(renderOAuthCallbackHtml(true, undefined, sessionToken));
       return;
     }
 
@@ -669,7 +668,7 @@ app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Respons
 
     const sessionToken = createSession(result.user.uid);
     setSessionCookie(req, res, sessionToken);
-    res.type('html').send(renderOAuthCallbackHtml(true));
+    res.type('html').send(renderOAuthCallbackHtml(true, undefined, sessionToken));
   } catch (err) {
     console.error('[OA AI] Discord OAuth callback error:', err);
     // Avoid 502/503/504: AI Studio's Nginx proxy intercepts them with warmup.html.

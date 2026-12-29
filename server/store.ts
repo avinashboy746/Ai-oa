@@ -134,17 +134,19 @@ function loadSessionSecret(): string {
   // Derive a stable per-project HMAC key from existing server-side env vars so every
   // cold-start instance verifies the same HttpOnly signed session cookies.
   if (process.env['VERCEL']) {
-    const seed = [
+    const stableSeed = [
       process.env['OA_ENCRYPTION_KEY']?.trim() || '',
+      process.env['DISCORD_CLIENT_SECRET']?.trim() || '',
       process.env['OA_ADMIN_PASSWORD']?.trim() || '',
       process.env['GEMINI_API_KEY']?.trim() || '',
       process.env['OPENAI_API_KEY']?.trim() || '',
       process.env['ANTHROPIC_API_KEY']?.trim() || '',
       process.env['VERCEL_PROJECT_ID']?.trim() || '',
-      process.env['VERCEL_URL']?.trim() || '',
+      process.env['VERCEL_PROJECT_PRODUCTION_URL']?.trim() || '',
     ]
       .filter(Boolean)
       .join('|');
+    const seed = stableSeed || process.env['VERCEL_URL']?.trim() || '';
     if (seed) {
       return crypto
         .createHash('sha256')
@@ -348,8 +350,47 @@ interface SignedSessionClaims {
   initials: string;
   plan: PlanId;
   role: 'user' | 'admin';
+  authProvider?: 'password' | 'google' | 'discord';
+  avatarUrl?: string;
+  discordId?: string;
+  discordUsername?: string;
+  googleUid?: string;
   iat: number;
   exp: number;
+}
+
+function sanitizeSafeHttpsUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('https://')) return undefined;
+  return trimmed.slice(0, 300);
+}
+
+function buildClaimsForUser(
+  user: StoredUser,
+  sid: string,
+  iat: number,
+  exp: number,
+): SignedSessionClaims {
+  const safeAvatar = sanitizeSafeHttpsUrl(user.avatarUrl);
+  return {
+    v: 2,
+    sid,
+    uid: user.uid,
+    email: user.email,
+    username: user.username,
+    displayName: user.displayName,
+    initials: user.initials || makeInitials(user.displayName),
+    plan: user.plan,
+    role: user.role,
+    ...(user.authProvider ? { authProvider: user.authProvider } : {}),
+    ...(safeAvatar ? { avatarUrl: safeAvatar } : {}),
+    ...(user.discordId ? { discordId: user.discordId.slice(0, 64) } : {}),
+    ...(user.discordUsername ? { discordUsername: user.discordUsername.slice(0, 64) } : {}),
+    ...(user.googleUid ? { googleUid: user.googleUid.slice(0, 128) } : {}),
+    iat,
+    exp,
+  };
 }
 
 function encodeSignedSession(claims: SignedSessionClaims): string {
@@ -388,6 +429,13 @@ function decodeSignedSession(rawToken: string): SignedSessionClaims | null {
       return null;
     }
     if (parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+    const authProvider =
+      parsed.authProvider === 'google' ||
+      parsed.authProvider === 'discord' ||
+      parsed.authProvider === 'password'
+        ? parsed.authProvider
+        : undefined;
+    const avatarUrl = sanitizeSafeHttpsUrl(parsed.avatarUrl);
     return {
       v: 2,
       sid: parsed.sid,
@@ -398,6 +446,15 @@ function decodeSignedSession(rawToken: string): SignedSessionClaims | null {
       initials: typeof parsed.initials === 'string' ? parsed.initials : 'OA',
       plan: parsed.plan === 'premium' ? 'premium' : 'free',
       role: parsed.role === 'admin' ? 'admin' : 'user',
+      ...(authProvider ? { authProvider } : {}),
+      ...(avatarUrl ? { avatarUrl } : {}),
+      ...(typeof parsed.discordId === 'string' ? { discordId: parsed.discordId.slice(0, 64) } : {}),
+      ...(typeof parsed.discordUsername === 'string'
+        ? { discordUsername: parsed.discordUsername.slice(0, 64) }
+        : {}),
+      ...(typeof parsed.googleUid === 'string'
+        ? { googleUid: parsed.googleUid.slice(0, 128) }
+        : {}),
       iat: typeof parsed.iat === 'number' ? parsed.iat : Math.floor(Date.now() / 1000),
       exp: parsed.exp,
     };
@@ -408,7 +465,31 @@ function decodeSignedSession(rawToken: string): SignedSessionClaims | null {
 
 function hydrateVerifiedUser(db: DatabaseSchema, claims: SignedSessionClaims): StoredUser {
   const existing = db.users[claims.uid];
-  if (existing) return existing;
+  if (existing) {
+    let changed = false;
+    if (!existing.authProvider && claims.authProvider) {
+      existing.authProvider = claims.authProvider;
+      changed = true;
+    }
+    if (!existing.avatarUrl && claims.avatarUrl) {
+      existing.avatarUrl = claims.avatarUrl;
+      changed = true;
+    }
+    if (!existing.discordId && claims.discordId) {
+      existing.discordId = claims.discordId;
+      changed = true;
+    }
+    if (!existing.discordUsername && claims.discordUsername) {
+      existing.discordUsername = claims.discordUsername;
+      changed = true;
+    }
+    if (!existing.googleUid && claims.googleUid) {
+      existing.googleUid = claims.googleUid;
+      changed = true;
+    }
+    if (changed) saveDb();
+    return existing;
+  }
   // Serverless cold start (/tmp reset): re-hydrate strictly from the HMAC-verified server cookie
   const nowIso = new Date().toISOString();
   const hydrated: StoredUser = {
@@ -417,7 +498,7 @@ function hydrateVerifiedUser(db: DatabaseSchema, claims: SignedSessionClaims): S
     username: claims.username,
     displayName: claims.displayName,
     bio: '',
-    avatarUrl: '',
+    avatarUrl: claims.avatarUrl || '',
     initials: claims.initials || makeInitials(claims.displayName),
     plan: claims.plan,
     role: claims.role,
@@ -426,6 +507,11 @@ function hydrateVerifiedUser(db: DatabaseSchema, claims: SignedSessionClaims): S
     totalMessages: 0,
     dailyMessagesUsed: 0,
     dailyResetDate: getTodayDateKey(),
+    ...(claims.authProvider ? { authProvider: claims.authProvider } : {}),
+    ...(claims.discordId ? { discordId: claims.discordId } : {}),
+    ...(claims.discordUsername ? { discordUsername: claims.discordUsername } : {}),
+    ...(claims.avatarUrl && claims.discordId ? { discordAvatar: claims.avatarUrl } : {}),
+    ...(claims.googleUid ? { googleUid: claims.googleUid } : {}),
     createdAt: nowIso,
     updatedAt: nowIso,
     passwordHash: '',
@@ -443,19 +529,14 @@ export function createSession(uid: string): string {
   const user = db.users[uid];
 
   const signedToken = user
-    ? encodeSignedSession({
-        v: 2,
-        sid,
-        uid: user.uid,
-        email: user.email,
-        username: user.username,
-        displayName: user.displayName,
-        initials: user.initials || makeInitials(user.displayName),
-        plan: user.plan,
-        role: user.role,
-        iat: Math.floor(now.getTime() / 1000),
-        exp: Math.floor(expiresAt.getTime() / 1000),
-      })
+    ? encodeSignedSession(
+        buildClaimsForUser(
+          user,
+          sid,
+          Math.floor(now.getTime() / 1000),
+          Math.floor(expiresAt.getTime() / 1000),
+        ),
+      )
     : sid;
 
   const tokenHash = hashOpaqueToken(signedToken);
@@ -531,19 +612,14 @@ export function refreshSession(
     const nowSec = Math.floor(Date.now() / 1000);
     const remainingMs = (claims.exp - nowSec) * 1000;
     if (remainingMs < SESSION_SLIDE_THRESHOLD_MS) {
-      const nextToken = encodeSignedSession({
-        v: 2,
-        sid: claims.sid,
-        uid: user.uid,
-        email: user.email,
-        username: user.username,
-        displayName: user.displayName,
-        initials: user.initials || makeInitials(user.displayName),
-        plan: user.plan,
-        role: user.role,
-        iat: nowSec,
-        exp: nowSec + Math.floor(SESSION_COOKIE_TTL_MS / 1000),
-      });
+      const nextToken = encodeSignedSession(
+        buildClaimsForUser(
+          user,
+          claims.sid,
+          nowSec,
+          nowSec + Math.floor(SESSION_COOKIE_TTL_MS / 1000),
+        ),
+      );
       return { user, renewed: true, token: nextToken };
     }
     return { user, renewed: false, token: trimmed };
@@ -652,7 +728,19 @@ export function consumePasswordResetToken(
 }
 
 export function signSessionToken(uid: string): string {
+  const db = getDb();
+  const user = db.users[uid];
   const now = Math.floor(Date.now() / 1000);
+  if (user) {
+    return encodeSignedSession(
+      buildClaimsForUser(
+        user,
+        crypto.randomBytes(24).toString('base64url'),
+        now,
+        now + TOKEN_TTL_SECONDS,
+      ),
+    );
+  }
   const payload = Buffer.from(
     JSON.stringify({ uid, iat: now, exp: now + TOKEN_TTL_SECONDS }),
     'utf8',
@@ -1249,6 +1337,8 @@ export function linkDiscordToUser(
 export function getUserFromAuthHeader(authHeader?: string): StoredUser | null {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
+  const fromSession = getUserFromSessionToken(token);
+  if (fromSession) return fromSession;
   const verified = verifySessionToken(token);
   if (!verified) return null;
   const db = getDb();

@@ -472,6 +472,7 @@ function getDiscordStateCookieOptions(req: Request) {
 }
 
 app.get('/api/auth/providers', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   const discordConfigured = Boolean(
     process.env['DISCORD_CLIENT_ID']?.trim() && process.env['DISCORD_CLIENT_SECRET']?.trim(),
   );
@@ -483,6 +484,7 @@ app.get('/api/auth/providers', (_req: Request, res: Response) => {
 });
 
 app.post('/api/auth/firebase', authLimiter, async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   const body = (req.body ?? {}) as { idToken?: unknown };
   const idToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
   if (!idToken || idToken.length > 8192) {
@@ -521,24 +523,26 @@ app.post('/api/auth/firebase', authLimiter, async (req: Request, res: Response) 
 });
 
 app.get(['/api/auth/discord/url', '/api/auth/url'], authLimiter, (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   const clientId = process.env['DISCORD_CLIENT_ID']?.trim();
   const clientSecret = process.env['DISCORD_CLIENT_SECRET']?.trim();
   if (!clientId || !clientSecret) {
     res.status(500).json({
       error:
-        'Discord login is not configured yet. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET in Settings > Secrets.',
+        'Discord login is not configured yet. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET in environment variables.',
     });
     return;
   }
 
   const shouldLink = req.query['mode'] === 'link';
+  const flow = req.query['flow'] === 'redirect' ? 'redirect' : 'popup';
   const currentUser = shouldLink ? getAuthenticatedUser(req) : null;
   if (shouldLink && !currentUser) {
     res.status(401).json({ error: 'Please sign in first to link your Discord account.' });
     return;
   }
 
-  const { state, nonce } = createOAuthState(currentUser?.uid);
+  const { state, nonce } = createOAuthState({ linkUid: currentUser?.uid, flow });
   res.cookie(STATE_COOKIE_NAME, nonce, {
     ...getDiscordStateCookieOptions(req),
     maxAge: 10 * 60 * 1000,
@@ -551,10 +555,11 @@ app.get(['/api/auth/discord/url', '/api/auth/url'], authLimiter, (req: Request, 
     scope: 'identify email',
     state,
   });
-  res.json({ url: `${DISCORD_AUTHORIZE_URL}?${params.toString()}` });
+  res.json({ url: `${DISCORD_AUTHORIZE_URL}?${params.toString()}`, flow });
 });
 
 app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
   const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
   const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
@@ -564,25 +569,59 @@ app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Respons
 
   const stateCheck = consumeOAuthState(state, stateNonce);
   if (error || !code || !stateCheck.ok) {
+    if (!stateCheck.ok) {
+      console.warn('[OA AI] Discord OAuth state validation failed:', {
+        hasState: Boolean(state),
+        hasCode: Boolean(code),
+        hasStateCookie: Boolean(stateNonce),
+        hasError: Boolean(error),
+      });
+    }
+    const reason =
+      error === 'access_denied'
+        ? 'Discord login was cancelled.'
+        : error ||
+          'Invalid or expired Discord login session. Please open the site directly in your browser and try again.';
     res
       .status(400)
       .type('html')
-      .send(
-        renderOAuthCallbackHtml(
-          false,
-          error || 'Invalid or expired Discord login session. Please try again.',
-        ),
-      );
+      .send(renderOAuthCallbackHtml(false, reason));
     return;
   }
+
+  const isRedirectFlow = stateCheck.flow === 'redirect';
+  const isLinkFlow = Boolean(stateCheck.linkUid);
+  const successPath = isLinkFlow ? '/profile' : '/chat';
+  const errorPath = isLinkFlow ? '/profile' : '/login';
+
+  const sendSuccess = (sessionToken: string) => {
+    if (isRedirectFlow) {
+      res.redirect(302, successPath);
+      return;
+    }
+    res
+      .type('html')
+      .send(
+        renderOAuthCallbackHtml(true, undefined, sessionToken, { successPath, errorPath }),
+      );
+  };
+
+  const sendFailure = (statusCode: number, message: string) => {
+    const safeMsg = message.slice(0, 220);
+    if (isRedirectFlow) {
+      res.redirect(302, `${errorPath}?auth_error=${encodeURIComponent(safeMsg)}`);
+      return;
+    }
+    res
+      .status(statusCode)
+      .type('html')
+      .send(renderOAuthCallbackHtml(false, safeMsg, undefined, { successPath, errorPath }));
+  };
 
   const clientId = process.env['DISCORD_CLIENT_ID']?.trim() || '';
   const clientSecret = process.env['DISCORD_CLIENT_SECRET']?.trim() || '';
   if (!clientId || !clientSecret) {
-    res
-      .status(500)
-      .type('html')
-      .send(renderOAuthCallbackHtml(false, 'Discord OAuth credentials are missing on the server.'));
+    sendFailure(500, 'Discord OAuth credentials are missing on the server.');
     return;
   }
 
@@ -638,12 +677,12 @@ app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Respons
         avatarUrl,
       });
       if ('error' in linked) {
-        res.status(linked.status).type('html').send(renderOAuthCallbackHtml(false, linked.error));
+        sendFailure(linked.status, linked.error);
         return;
       }
       const sessionToken = createSession(linked.user.uid);
       setSessionCookie(req, res, sessionToken);
-      res.type('html').send(renderOAuthCallbackHtml(true, undefined, sessionToken));
+      sendSuccess(sessionToken);
       return;
     }
 
@@ -662,20 +701,17 @@ app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Respons
       avatarUrl,
     });
     if ('error' in result) {
-      res.status(result.status).type('html').send(renderOAuthCallbackHtml(false, result.error));
+      sendFailure(result.status, result.error);
       return;
     }
 
     const sessionToken = createSession(result.user.uid);
     setSessionCookie(req, res, sessionToken);
-    res.type('html').send(renderOAuthCallbackHtml(true, undefined, sessionToken));
+    sendSuccess(sessionToken);
   } catch (err) {
     console.error('[OA AI] Discord OAuth callback error:', err);
     // Avoid 502/503/504: AI Studio's Nginx proxy intercepts them with warmup.html.
-    res
-      .status(500)
-      .type('html')
-      .send(renderOAuthCallbackHtml(false, 'Discord sign-in failed. Please try again.'));
+    sendFailure(500, 'Discord sign-in failed. Please verify your redirect URI and try again.');
   }
 });
 
@@ -699,6 +735,7 @@ app.post('/api/auth/discord/disconnect', (req: Request, res: Response) => {
 });
 
 app.get('/api/auth/session', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
   if (typeof cookieToken === 'string' && cookieToken.length >= 20) {
     const refreshed = refreshSession(cookieToken);
@@ -721,6 +758,7 @@ app.get('/api/auth/session', (req: Request, res: Response) => {
 });
 
 app.post('/api/auth/refresh', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
   let user: StoredUser | null = null;
   if (typeof cookieToken === 'string' && cookieToken.length >= 20) {
@@ -743,6 +781,7 @@ app.post('/api/auth/refresh', (req: Request, res: Response) => {
 });
 
 app.get('/api/auth/me', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   const user = requireAuth(req, res);
   if (!user) return;
   resetDailyIfNeeded(user);

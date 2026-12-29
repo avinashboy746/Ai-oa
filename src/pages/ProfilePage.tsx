@@ -88,12 +88,40 @@ export function ProfilePage() {
     };
   }, [refreshProfile]);
 
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const authError = params.get('auth_error');
+      if (authError) {
+        setDiscordErr(authError.slice(0, 220));
+        params.delete('auth_error');
+        const query = params.toString();
+        const nextUrl = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {
+      // Ignore URL parse errors
+    }
+  }, []);
+
   const handleConnectDiscord = async () => {
     setDiscordErr(null);
     setDiscordMsg(null);
     setDiscordBusy(true);
     try {
-      const data = await apiFetch<{ url: string }>('/api/auth/discord/url?mode=link');
+      const inIframe = (() => {
+        try {
+          return window.self !== window.top;
+        } catch {
+          return true;
+        }
+      })();
+      const flow = inIframe ? 'popup' : 'redirect';
+      const data = await apiFetch<{ url: string }>(`/api/auth/discord/url?mode=link&flow=${flow}`);
+      if (!inIframe) {
+        window.location.assign(data.url);
+        return;
+      }
       const popup = window.open(data.url, 'oa_discord_link', 'width=560,height=720');
       if (!popup) {
         setDiscordBusy(false);

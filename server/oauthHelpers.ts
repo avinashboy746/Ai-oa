@@ -3,10 +3,13 @@ import crypto from 'node:crypto';
 const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_PENDING_STATES = 1000;
 
+export type OAuthFlowMode = 'popup' | 'redirect';
+
 export interface PendingOAuthState {
   nonceHash: string;
   expiresAt: number;
   linkUid?: string;
+  flow?: OAuthFlowMode;
 }
 
 interface SignedOAuthStatePayload {
@@ -14,6 +17,7 @@ interface SignedOAuthStatePayload {
   nonceHash: string;
   exp: number;
   linkUid?: string;
+  flow?: OAuthFlowMode;
 }
 
 const globalStore = globalThis as typeof globalThis & {
@@ -51,7 +55,8 @@ function getStateSigningKey(): Buffer {
 export function getAppUrl(): string {
   const fromEnv = process.env['APP_URL']?.trim();
   if (fromEnv && fromEnv !== 'MY_APP_URL') {
-    return fromEnv.replace(/\/+$/, '');
+    const cleaned = fromEnv.replace(/\/+$/, '');
+    return /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
   }
   if (process.env['VERCEL_PROJECT_PRODUCTION_URL']) {
     return `https://${process.env['VERCEL_PROJECT_PRODUCTION_URL'].replace(/\/+$/, '')}`;
@@ -100,7 +105,10 @@ function pruneUsed(now: number): void {
   }
 }
 
-export function createOAuthState(linkUid?: string): { state: string; nonce: string } {
+export function createOAuthState(
+  options: { linkUid?: string; flow?: OAuthFlowMode } = {},
+): { state: string; nonce: string } {
+  const { linkUid, flow = 'popup' } = options;
   const now = Date.now();
   pruneExpired(pendingStates, now);
   pruneUsed(now);
@@ -113,6 +121,7 @@ export function createOAuthState(linkUid?: string): { state: string; nonce: stri
   pendingStates.set(id, {
     nonceHash,
     expiresAt: exp,
+    flow,
     ...(linkUid ? { linkUid } : {}),
   });
 
@@ -122,6 +131,7 @@ export function createOAuthState(linkUid?: string): { state: string; nonce: stri
     id,
     nonceHash,
     exp,
+    flow,
     ...(linkUid ? { linkUid } : {}),
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -136,7 +146,7 @@ export function createOAuthState(linkUid?: string): { state: string; nonce: stri
 export function consumeOAuthState(
   incomingState: string | undefined,
   cookieNonce: string | undefined,
-): { ok: true; linkUid?: string } | { ok: false } {
+): { ok: true; linkUid?: string; flow: OAuthFlowMode } | { ok: false } {
   if (!incomingState || !cookieNonce) return { ok: false };
   const now = Date.now();
   pruneUsed(now);
@@ -176,7 +186,8 @@ export function consumeOAuthState(
     const match =
       expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
     if (!match) return { ok: false };
-    return { ok: true, linkUid: parsed.linkUid };
+    const flow: OAuthFlowMode = parsed.flow === 'redirect' ? 'redirect' : 'popup';
+    return { ok: true, linkUid: parsed.linkUid, flow };
   }
 
   return { ok: false };
@@ -186,14 +197,22 @@ export function renderOAuthCallbackHtml(
   success: boolean,
   errorMessage?: string,
   sessionToken?: string,
+  options?: { successPath?: string; errorPath?: string },
 ): string {
+  const safeError = (errorMessage || 'Authentication failed. Please try again.').slice(0, 220);
+  const successPath = options?.successPath || '/chat';
+  const errorBase = options?.errorPath || '/login';
+  const fallbackTarget = success
+    ? successPath
+    : `${errorBase}?auth_error=${encodeURIComponent(safeError)}`;
   const payload = success
     ? { type: 'OAUTH_AUTH_SUCCESS', ...(sessionToken ? { token: sessionToken } : {}) }
-    : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Authentication failed' };
+    : { type: 'OAUTH_AUTH_ERROR', error: safeError };
   const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const safeTarget = JSON.stringify(fallbackTarget).replace(/</g, '\\u003c');
   const statusText = success
     ? 'Sign-in successful. Opening your OA AI dashboard...'
-    : 'Authentication failed. You can close this window and try again.';
+    : 'Authentication failed. Redirecting back to sign in...';
 
   return `<!doctype html>
 <html>
@@ -202,7 +221,7 @@ export function renderOAuthCallbackHtml(
     <script>
       (function () {
         var msg = ${safeJson};
-        var target = msg.type === 'OAUTH_AUTH_SUCCESS' ? '/chat' : '/login';
+        var target = ${safeTarget};
         if (window.opener && !window.opener.closed) {
           try {
             window.opener.postMessage(msg, window.location.origin);

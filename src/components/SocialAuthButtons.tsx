@@ -13,6 +13,14 @@ function isTrustedOAuthOrigin(origin: string): boolean {
   return origin === window.location.origin;
 }
 
+function isRunningInIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 function GoogleIcon() {
   return (
     <svg className="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -57,6 +65,22 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
       pollTimerRef.current = null;
     }
   };
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const authError = params.get('auth_error');
+      if (authError) {
+        setError(authError.slice(0, 220));
+        params.delete('auth_error');
+        const query = params.toString();
+        const nextUrl = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {
+      // Ignore URL parse errors
+    }
+  }, []);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -145,8 +169,15 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
     setError(null);
     setActiveProvider('discord');
     try {
-      const data = await apiFetch<{ url: string }>('/api/auth/discord/url');
+      const usePopup = isRunningInIframe();
+      const flow = usePopup ? 'popup' : 'redirect';
+      const data = await apiFetch<{ url: string }>(`/api/auth/discord/url?flow=${flow}`);
       if (!data.url) throw new Error('Unable to start Discord sign-in.');
+
+      if (!usePopup) {
+        window.location.assign(data.url);
+        return;
+      }
 
       const popup = window.open(data.url, 'oa_discord_oauth', 'width=560,height=720');
       if (!popup) {

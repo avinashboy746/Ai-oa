@@ -14,7 +14,7 @@ export const FIELD_LIMITS = {
   displayNameMax: 80,
   bioMax: 300,
   titleMax: 120,
-  messageMax: 60000,
+  messageMax: 120000,
   previewMax: 240,
   announcementMax: 240,
   systemPromptMax: 2500,
@@ -59,6 +59,15 @@ export interface Conversation {
   updatedAt?: unknown;
 }
 
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  kind: 'image' | 'video' | 'document';
+  url: string;
+  sizeBytes?: number;
+}
+
 export interface ChatMessage {
   id: string;
   ownerId: string;
@@ -69,6 +78,9 @@ export interface ChatMessage {
   provider?: string;
   latencyMs?: number;
   tokenEstimate?: number;
+  clientMessageId?: string;
+  partial?: boolean;
+  attachments?: ChatAttachment[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }

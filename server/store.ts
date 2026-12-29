@@ -137,7 +137,11 @@ function loadSessionSecret(): string {
     const generated = crypto.randomBytes(32).toString('hex');
     fs.writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
     return generated;
-  } catch {
+  } catch (err) {
+    console.warn(
+      '[OA AI] Unable to persist session secret file; using ephemeral secret:',
+      err instanceof Error ? err.message : err,
+    );
     return crypto.randomBytes(32).toString('hex');
   }
 }
@@ -346,6 +350,33 @@ export function getUserFromSessionToken(rawToken?: string): StoredUser | null {
   return user;
 }
 
+const SESSION_SLIDE_THRESHOLD_MS = 1000 * 60 * 60 * 24 * 20; // Renew when < 20 days remain
+
+export function refreshSession(rawToken?: string): { user: StoredUser; renewed: boolean } | null {
+  if (!rawToken || typeof rawToken !== 'string' || rawToken.length < 20) return null;
+  const db = getDb();
+  const tokenHash = hashOpaqueToken(rawToken.trim());
+  const sess = db.sessions[tokenHash];
+  if (!sess) return null;
+  const expiresMs = Date.parse(sess.expiresAt);
+  const nowMs = Date.now();
+  if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+    delete db.sessions[tokenHash];
+    saveDb();
+    return null;
+  }
+  const user = db.users[sess.uid];
+  if (!user || user.status === 'banned') return null;
+
+  let renewed = false;
+  if (expiresMs - nowMs < SESSION_SLIDE_THRESHOLD_MS) {
+    sess.expiresAt = new Date(nowMs + SESSION_COOKIE_TTL_MS).toISOString();
+    saveDb();
+    renewed = true;
+  }
+  return { user, renewed };
+}
+
 export function revokeSession(rawToken?: string): void {
   if (!rawToken) return;
   const db = getDb();
@@ -493,38 +524,69 @@ function defaultDatabase(): DatabaseSchema {
 
 let dbCache: DatabaseSchema | null = null;
 
+const DB_BACKUP_FILE = `${DB_FILE}.bak`;
+
+function parseDbObject(raw: string): DatabaseSchema {
+  const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+  const base = defaultDatabase();
+  return {
+    ...base,
+    ...parsed,
+    plans: parsed.plans && Object.keys(parsed.plans).length ? parsed.plans : base.plans,
+    plugins:
+      parsed.plugins && Object.keys(parsed.plugins).length ? parsed.plugins : base.plugins,
+    modelConfigs:
+      parsed.modelConfigs && Object.keys(parsed.modelConfigs).length
+        ? parsed.modelConfigs
+        : base.modelConfigs,
+    settings: parsed.settings ?? base.settings,
+    auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+    reviews: parsed.reviews && typeof parsed.reviews === 'object' ? parsed.reviews : {},
+    sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+    passwordResets:
+      parsed.passwordResets && typeof parsed.passwordResets === 'object'
+        ? parsed.passwordResets
+        : {},
+    mediaFiles:
+      parsed.mediaFiles && typeof parsed.mediaFiles === 'object' ? parsed.mediaFiles : {},
+  };
+}
+
 export function getDb(): DatabaseSchema {
   if (dbCache) return dbCache;
   ensureDataDir();
   if (fs.existsSync(DB_FILE)) {
     try {
       const raw = fs.readFileSync(DB_FILE, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-      const base = defaultDatabase();
-      dbCache = {
-        ...base,
-        ...parsed,
-        plans: parsed.plans && Object.keys(parsed.plans).length ? parsed.plans : base.plans,
-        plugins:
-          parsed.plugins && Object.keys(parsed.plugins).length ? parsed.plugins : base.plugins,
-        modelConfigs:
-          parsed.modelConfigs && Object.keys(parsed.modelConfigs).length
-            ? parsed.modelConfigs
-            : base.modelConfigs,
-        settings: parsed.settings ?? base.settings,
-        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
-        reviews: parsed.reviews && typeof parsed.reviews === 'object' ? parsed.reviews : {},
-        sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
-        passwordResets:
-          parsed.passwordResets && typeof parsed.passwordResets === 'object'
-            ? parsed.passwordResets
-            : {},
-        mediaFiles:
-          parsed.mediaFiles && typeof parsed.mediaFiles === 'object' ? parsed.mediaFiles : {},
-      };
+      dbCache = parseDbObject(raw);
       return dbCache;
-    } catch {
-      // Recover cleanly with defaults if DB file is corrupted
+    } catch (err) {
+      // Quarantine corrupted DB file instead of silently wiping user records
+      const quarantineFile = `${DB_FILE}.corrupt.${Date.now()}.json`;
+      try {
+        fs.copyFileSync(DB_FILE, quarantineFile);
+        console.error(
+          `[OA AI] DB parse failed; quarantined corrupt file to ${quarantineFile}:`,
+          err instanceof Error ? err.message : err,
+        );
+      } catch {
+        console.error('[OA AI] DB parse failed:', err instanceof Error ? err.message : err);
+      }
+      // Attempt recovery from last known-good backup file
+      if (fs.existsSync(DB_BACKUP_FILE)) {
+        try {
+          const bakRaw = fs.readFileSync(DB_BACKUP_FILE, 'utf8');
+          dbCache = parseDbObject(bakRaw);
+          console.warn('[OA AI] Recovered database from backup file db.json.bak');
+          saveDb();
+          return dbCache;
+        } catch (bakErr) {
+          console.error(
+            '[OA AI] Backup DB parse also failed:',
+            bakErr instanceof Error ? bakErr.message : bakErr,
+          );
+        }
+      }
     }
   }
   dbCache = defaultDatabase();
@@ -532,15 +594,31 @@ export function getDb(): DatabaseSchema {
   return dbCache;
 }
 
-export function saveDb(): void {
-  if (!dbCache) return;
+export function saveDb(): boolean {
+  if (!dbCache) return false;
+  const tmpFile = `${DB_FILE}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   try {
     ensureDataDir();
-    const tmpFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(dbCache, null, 2), { mode: 0o600 });
+    const serialized = JSON.stringify(dbCache, null, 2);
+    fs.writeFileSync(tmpFile, serialized, { mode: 0o600 });
+    // Maintain a last known-good backup before swapping in the new file
+    if (fs.existsSync(DB_FILE)) {
+      try {
+        fs.copyFileSync(DB_FILE, DB_BACKUP_FILE);
+      } catch {
+        // Non-fatal backup copy failure
+      }
+    }
     fs.renameSync(tmpFile, DB_FILE);
+    return true;
   } catch (err) {
-    console.warn('Unable to persist DB file:', err instanceof Error ? err.message : err);
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // Ignore tmp cleanup error
+    }
+    console.error('[OA AI] Unable to persist DB file:', err instanceof Error ? err.message : err);
+    return false;
   }
 }
 
@@ -843,6 +921,107 @@ export function resetDefaults(): void {
   saveDb();
 }
 
+export function findMessageByClientId(
+  convId: string,
+  ownerId: string,
+  clientMessageId: string,
+): ChatMessage | null {
+  if (!clientMessageId) return null;
+  const db = getDb();
+  return (
+    Object.values(db.messages).find(
+      (m) =>
+        m.conversationId === convId &&
+        m.ownerId === ownerId &&
+        m.clientMessageId === clientMessageId,
+    ) ?? null
+  );
+}
+
+export function upsertAssistantMessageCheckpoint(input: {
+  messageId: string;
+  uid: string;
+  convId: string;
+  model: ModelId;
+  content: string;
+  provider: string;
+  latencyMs: number;
+  tokenEstimate: number;
+  partial: boolean;
+  countUsage: boolean;
+}): { message: ChatMessage; conversation: Conversation | null; user: UserProfile | null; saved: boolean } {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const safeContent = input.content.slice(0, 120000);
+  const existingMsg = db.messages[input.messageId];
+
+  const msg: ChatMessage = existingMsg && existingMsg.ownerId === input.uid
+    ? {
+        ...existingMsg,
+        content: safeContent,
+        model: input.model,
+        provider: input.provider,
+        latencyMs: input.latencyMs,
+        tokenEstimate: input.tokenEstimate,
+        partial: input.partial,
+        updatedAt: now,
+      }
+    : {
+        id: input.messageId,
+        ownerId: input.uid,
+        conversationId: input.convId,
+        role: 'assistant',
+        content: safeContent,
+        model: input.model,
+        provider: input.provider,
+        latencyMs: input.latencyMs,
+        tokenEstimate: input.tokenEstimate,
+        partial: input.partial,
+        createdAt: now,
+        updatedAt: now,
+      };
+  db.messages[msg.id] = msg;
+
+  const conv = db.conversations[input.convId] ?? null;
+  if (conv && conv.ownerId === input.uid) {
+    const convCount = Object.values(db.messages).filter((m) => m.conversationId === input.convId).length;
+    conv.messageCount = convCount;
+    conv.lastMessagePreview = safeContent.slice(0, 120);
+    conv.model = input.model;
+    conv.updatedAt = now;
+  }
+
+  const user = db.users[input.uid] ?? null;
+  if (user && input.countUsage) {
+    resetDailyIfNeeded(user);
+    user.totalMessages += 1;
+    user.dailyMessagesUsed += 1;
+    user.updatedAt = now;
+
+    const today = getTodayDateKey();
+    const usageId = `${input.uid}_${today}`;
+    const existingUsage = db.usageRecords[usageId] ?? {
+      id: usageId,
+      ownerId: input.uid,
+      dateKey: today,
+      messagesCount: 0,
+      v1Count: 0,
+      v2Count: 0,
+      tokensEstimated: 0,
+      updatedAt: now,
+    };
+    existingUsage.messagesCount += 1;
+    if (input.model === 'OA_AI_V1') existingUsage.v1Count += 1;
+    else existingUsage.v2Count += 1;
+    existingUsage.tokensEstimated += input.tokenEstimate;
+    existingUsage.updatedAt = now;
+    db.usageRecords[usageId] = existingUsage;
+  }
+
+  const saved = saveDb();
+  return { message: msg, conversation: conv, user: user ? toPublicUser(user) : null, saved };
+}
+
 export function recordAssistantMessageStats(
   uid: string,
   convId: string,
@@ -852,62 +1031,19 @@ export function recordAssistantMessageStats(
   latencyMs: number,
   tokenEstimate: number,
 ): { message: ChatMessage; conversation: Conversation | null; user: UserProfile | null } {
-  const db = getDb();
-  const now = new Date().toISOString();
-  const msgId = newId();
-  const msg: ChatMessage = {
-    id: msgId,
-    ownerId: uid,
-    conversationId: convId,
-    role: 'assistant',
-    content: content.slice(0, 60000),
+  const res = upsertAssistantMessageCheckpoint({
+    messageId: newId(),
+    uid,
+    convId,
     model,
+    content,
     provider,
     latencyMs,
     tokenEstimate,
-    createdAt: now,
-    updatedAt: now,
-  };
-  db.messages[msgId] = msg;
-
-  const conv = db.conversations[convId] ?? null;
-  if (conv && conv.ownerId === uid) {
-    const convCount = Object.values(db.messages).filter((m) => m.conversationId === convId).length;
-    conv.messageCount = convCount;
-    conv.lastMessagePreview = content.slice(0, 120);
-    conv.model = model;
-    conv.updatedAt = now;
-  }
-
-  const user = db.users[uid] ?? null;
-  if (user) {
-    resetDailyIfNeeded(user);
-    user.totalMessages += 1;
-    user.dailyMessagesUsed += 1;
-    user.updatedAt = now;
-
-    const today = getTodayDateKey();
-    const usageId = `${uid}_${today}`;
-    const existing = db.usageRecords[usageId] ?? {
-      id: usageId,
-      ownerId: uid,
-      dateKey: today,
-      messagesCount: 0,
-      v1Count: 0,
-      v2Count: 0,
-      tokensEstimated: 0,
-      updatedAt: now,
-    };
-    existing.messagesCount += 1;
-    if (model === 'OA_AI_V1') existing.v1Count += 1;
-    else existing.v2Count += 1;
-    existing.tokensEstimated += tokenEstimate;
-    existing.updatedAt = now;
-    db.usageRecords[usageId] = existing;
-  }
-
-  saveDb();
-  return { message: msg, conversation: conv, user: user ? toPublicUser(user) : null };
+    partial: false,
+    countUsage: true,
+  });
+  return { message: res.message, conversation: res.conversation, user: res.user };
 }
 
 export type { PlanId, ThemeMode, UserStatus };

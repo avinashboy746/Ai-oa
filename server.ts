@@ -26,6 +26,7 @@ import {
   createSession,
   decryptApiKey,
   encryptApiKey,
+  findMessageByClientId,
   getDb,
   getTodayDateKey,
   getUserFromAuthHeader,
@@ -38,7 +39,7 @@ import {
   makeInitials,
   maskApiKey,
   newId,
-  recordAssistantMessageStats,
+  refreshSession,
   registerAccount,
   resetDailyIfNeeded,
   resetDefaults,
@@ -46,14 +47,17 @@ import {
   revokeSession,
   sanitizeUsername,
   saveDb,
+  signSessionToken,
   toPublicReview,
   toPublicUser,
+  upsertAssistantMessageCheckpoint,
   verifyPassword,
   type StoredMediaFile,
   type StoredUser,
   type StoredUserAiConfig,
 } from './server/store.ts';
 import type {
+  ChatAttachment,
   DatasetBatchRecord,
   ModelBenchmarkResponse,
   ModelBenchmarkStats,
@@ -475,6 +479,18 @@ app.post('/api/auth/logout', (req: Request, res: Response) => {
 });
 
 app.get('/api/auth/session', (req: Request, res: Response) => {
+  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
+  if (typeof cookieToken === 'string' && cookieToken.length >= 20) {
+    const refreshed = refreshSession(cookieToken);
+    if (refreshed) {
+      if (refreshed.renewed) {
+        setSessionCookie(req, res, cookieToken);
+      }
+      resetDailyIfNeeded(refreshed.user);
+      res.json({ authenticated: true, renewed: refreshed.renewed, user: toPublicUser(refreshed.user) });
+      return;
+    }
+  }
   const user = getAuthenticatedUser(req);
   if (!user) {
     res.status(401).json({ authenticated: false, user: null });
@@ -482,6 +498,28 @@ app.get('/api/auth/session', (req: Request, res: Response) => {
   }
   resetDailyIfNeeded(user);
   res.json({ authenticated: true, user: toPublicUser(user) });
+});
+
+app.post('/api/auth/refresh', (req: Request, res: Response) => {
+  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
+  let user: StoredUser | null = null;
+  if (typeof cookieToken === 'string' && cookieToken.length >= 20) {
+    const refreshed = refreshSession(cookieToken);
+    if (refreshed) {
+      user = refreshed.user;
+      if (refreshed.renewed) setSessionCookie(req, res, cookieToken);
+    }
+  }
+  if (!user) {
+    user = getUserFromAuthHeader(req.headers.authorization);
+  }
+  if (!user) {
+    res.status(401).json({ authenticated: false, error: 'Session expired. Please sign in again.' });
+    return;
+  }
+  resetDailyIfNeeded(user);
+  const freshToken = signSessionToken(user.uid);
+  res.json({ authenticated: true, token: freshToken, user: toPublicUser(user) });
 });
 
 app.get('/api/auth/me', (req: Request, res: Response) => {
@@ -1140,11 +1178,31 @@ app.get('/api/conversations/:id/messages', (req: Request, res: Response) => {
     res.status(404).json({ error: 'Conversation not found.' });
     return;
   }
-  const messages = Object.values(db.messages)
+  const allMessages = Object.values(db.messages)
     .filter((m) => m.conversationId === convId)
-    .sort((a, b) => Date.parse(String(a.createdAt || '')) - Date.parse(String(b.createdAt || '')))
-    .slice(-150);
-  res.json({ messages });
+    .sort((a, b) => Date.parse(String(a.createdAt || '')) - Date.parse(String(b.createdAt || '')));
+  const rawLimit = Number(req.query['limit']);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 150;
+  const before = typeof req.query['before'] === 'string' ? req.query['before'].trim() : '';
+
+  let sliceEnd = allMessages.length;
+  if (before) {
+    const idxById = allMessages.findIndex((m) => m.id === before);
+    if (idxById >= 0) {
+      sliceEnd = idxById;
+    } else {
+      const beforeMs = Date.parse(before);
+      if (Number.isFinite(beforeMs)) {
+        const firstAfter = allMessages.findIndex((m) => Date.parse(String(m.createdAt || '')) >= beforeMs);
+        sliceEnd = firstAfter >= 0 ? firstAfter : allMessages.length;
+      }
+    }
+  }
+  const start = Math.max(0, sliceEnd - limit);
+  const messages = allMessages.slice(start, sliceEnd);
+  const hasMore = start > 0;
+  const nextBefore = hasMore && messages.length > 0 ? messages[0].id : null;
+  res.json({ messages, hasMore, totalCount: allMessages.length, nextBefore });
 });
 
 app.post('/api/conversations/:id/messages', (req: Request, res: Response) => {
@@ -1157,12 +1215,47 @@ app.post('/api/conversations/:id/messages', (req: Request, res: Response) => {
     res.status(404).json({ error: 'Conversation not found.' });
     return;
   }
-  const body = (req.body ?? {}) as { content?: unknown; model?: unknown };
-  const content = sanitizeStringInput(body.content, 60000);
+  const body = (req.body ?? {}) as {
+    content?: unknown;
+    model?: unknown;
+    clientMessageId?: unknown;
+    attachments?: unknown;
+  };
+  const clientMessageId =
+    typeof body.clientMessageId === 'string' ? sanitizeStringInput(body.clientMessageId, 80) : '';
+  if (clientMessageId) {
+    const duplicate = findMessageByClientId(convId, user.uid, clientMessageId);
+    if (duplicate) {
+      res.status(200).json({ message: duplicate, conversation: conv, deduplicated: true });
+      return;
+    }
+  }
+
+  const content = sanitizeStringInput(body.content, 120000);
   if (!content) {
     res.status(400).json({ error: 'Message content cannot be empty.' });
     return;
   }
+
+  // Strictly validate user-owned media attachments
+  const safeAttachments: ChatAttachment[] = [];
+  if (Array.isArray(body.attachments)) {
+    for (const raw of body.attachments.slice(0, 6)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const attId = typeof (raw as { id?: unknown }).id === 'string' ? (raw as { id: string }).id.trim() : '';
+      const stored = db.mediaFiles[attId];
+      if (!stored || stored.ownerId !== user.uid) continue;
+      safeAttachments.push({
+        id: stored.id,
+        name: stored.originalName,
+        mimeType: stored.mimeType,
+        kind: stored.kind,
+        url: `/api/media/${stored.id}/file`,
+        sizeBytes: stored.sizeBytes,
+      });
+    }
+  }
+
   const now = new Date().toISOString();
   const model: ModelId = body.model === 'OA_AI_V2' ? 'OA_AI_V2' : 'OA_AI_V1';
   const id = newId();
@@ -1173,6 +1266,8 @@ app.post('/api/conversations/:id/messages', (req: Request, res: Response) => {
     role: 'user' as const,
     content,
     model,
+    ...(clientMessageId ? { clientMessageId } : {}),
+    ...(safeAttachments.length > 0 ? { attachments: safeAttachments } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -1181,7 +1276,11 @@ app.post('/api/conversations/:id/messages', (req: Request, res: Response) => {
   conv.lastMessagePreview = content.slice(0, 120);
   conv.model = model;
   conv.updatedAt = now;
-  saveDb();
+  const saved = saveDb();
+  if (!saved) {
+    res.status(500).json({ error: 'Database write failed. Your message could not be saved — please retry.' });
+    return;
+  }
   res.status(201).json({ message: msg, conversation: conv });
 });
 
@@ -1195,7 +1294,7 @@ app.patch('/api/conversations/:id/messages/:msgId', (req: Request, res: Response
     return;
   }
   const body = (req.body ?? {}) as { content?: unknown };
-  const content = sanitizeStringInput(body.content, 60000);
+  const content = sanitizeStringInput(body.content, 120000);
   if (!content) {
     res.status(400).json({ error: 'Message content cannot be empty.' });
     return;
@@ -2224,9 +2323,49 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
   };
 
   const userOverride = resolveUserAiOverride(user);
-  sendEvent('meta', { modelId, requestedProvider: userOverride?.provider ?? provider });
+  const canPersist = Boolean(conversationId && db.conversations[conversationId]?.ownerId === user.uid);
+  const streamMessageId = canPersist ? newId() : '';
+  const startedAtMs = Date.now();
+  sendEvent('meta', {
+    modelId,
+    messageId: streamMessageId,
+    requestedProvider: userOverride?.provider ?? provider,
+  });
 
   let accumulated = '';
+  let lastCheckpointAt = Date.now();
+  let lastCheckpointChars = 0;
+  let usageCounted = false;
+  let activeProvider: string = userOverride?.provider ?? provider;
+
+  const checkpointPartial = (partial: boolean, latencyMs?: number) => {
+    if (!canPersist || !streamMessageId || !accumulated.trim()) return { saved: false };
+    const tokenEstimate = Math.max(1, Math.round(accumulated.length / 4));
+    const resCheck = upsertAssistantMessageCheckpoint({
+      messageId: streamMessageId,
+      uid: user.uid,
+      convId: conversationId,
+      model: modelId,
+      content: accumulated,
+      provider: activeProvider,
+      latencyMs: latencyMs ?? Math.max(1, Date.now() - startedAtMs),
+      tokenEstimate,
+      partial,
+      countUsage: !usageCounted,
+    });
+    if (resCheck.saved && !usageCounted) usageCounted = true;
+    lastCheckpointAt = Date.now();
+    lastCheckpointChars = accumulated.length;
+    return resCheck;
+  };
+
+  // Ensure partial output is persisted immediately if the client disconnects mid-generation
+  abortController.signal.addEventListener('abort', () => {
+    if (accumulated.trim()) {
+      checkpointPartial(true);
+    }
+  });
+
   try {
     const result = await streamOAResponse({
       modelId,
@@ -2243,8 +2382,17 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
       onDelta: (text) => {
         accumulated += text;
         sendEvent('delta', { text });
+        const now = Date.now();
+        if (
+          canPersist &&
+          (now - lastCheckpointAt >= 2500 || accumulated.length - lastCheckpointChars >= 2000)
+        ) {
+          checkpointPartial(true);
+        }
       },
     });
+
+    activeProvider = result.provider;
 
     if (!accumulated.trim()) {
       sendEvent('error', {
@@ -2254,18 +2402,26 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
     }
 
     const tokenEstimate = Math.max(1, Math.round(result.totalChars / 4));
-    let savedMessageId = '';
-    if (conversationId && db.conversations[conversationId]?.ownerId === user.uid) {
-      const saved = recordAssistantMessageStats(
-        user.uid,
-        conversationId,
-        modelId,
-        accumulated,
-        result.provider,
-        result.latencyMs,
+    let savedMessageId = streamMessageId;
+    let saveWarning = '';
+    if (canPersist && streamMessageId) {
+      const saved = upsertAssistantMessageCheckpoint({
+        messageId: streamMessageId,
+        uid: user.uid,
+        convId: conversationId,
+        model: modelId,
+        content: accumulated,
+        provider: result.provider,
+        latencyMs: result.latencyMs,
         tokenEstimate,
-      );
+        partial: false,
+        countUsage: !usageCounted,
+      });
+      if (saved.saved && !usageCounted) usageCounted = true;
       savedMessageId = saved.message.id;
+      if (!saved.saved) {
+        saveWarning = 'Response finished, but saving to history encountered a storage error.';
+      }
     }
 
     sendEvent('done', {
@@ -2276,11 +2432,19 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
       firstTokenMs: result.firstTokenMs,
       tokenEstimate,
       dateKey: getTodayDateKey(),
+      ...(saveWarning ? { saveWarning } : {}),
     });
   } catch (err) {
     if (abortController.signal.aborted) {
       return;
     }
+    // Preserve any partial output already generated before the upstream error occurred
+    let partialSaved = false;
+    if (accumulated.trim() && canPersist) {
+      const chk = checkpointPartial(true);
+      partialSaved = chk.saved;
+    }
+
     const rawMsg = err instanceof Error ? err.message : 'AI provider request failed.';
     let userMessage = 'Unable to complete the AI request right now. Please try again.';
     if (userOverride) {
@@ -2295,7 +2459,7 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
       } else if (/429|RESOURCE_EXHAUSTED/.test(rawMsg)) {
         userMessage = `Your ${label} account hit a rate or quota limit. Check your billing or try again shortly.`;
       } else if (/timeout|stalled|ETIMEDOUT/i.test(rawMsg)) {
-        userMessage = `Your ${label} provider timed out while responding. Please try again.`;
+        userMessage = `Your ${label} provider timed out while responding. Partial progress was saved if available.`;
       } else {
         userMessage = `Your ${label} provider failed to respond. Please try again shortly.`;
       }
@@ -2304,13 +2468,19 @@ app.post('/api/chat/stream', chatLimiter, async (req: Request, res: Response) =>
     } else if (/RESOURCE_EXHAUSTED|429/.test(rawMsg)) {
       userMessage = 'Too many requests right now. Please wait a few seconds and try again.';
     } else if (/timeout|stalled|ETIMEDOUT/i.test(rawMsg)) {
-      userMessage = 'The AI response timed out. Please try sending a shorter prompt or retry.';
+      userMessage = 'The AI response timed out during generation. You can resume right from where it stopped.';
     } else if (/500|502|503|504/.test(rawMsg)) {
       userMessage = 'The AI server is temporarily busy. Please try again in a moment.';
+    } else if (/network|fetch failed|ECONNRESET|ENOTFOUND/i.test(rawMsg)) {
+      userMessage = 'Network connection to the AI service dropped. Partial text was preserved if available.';
     } else if (rawMsg.length > 0 && rawMsg.length <= 200 && !/<!doctype|<html/i.test(rawMsg)) {
       userMessage = rawMsg;
     }
-    sendEvent('error', { message: userMessage });
+    sendEvent('error', {
+      message: userMessage,
+      partial: Boolean(accumulated.trim()),
+      savedMessageId: partialSaved ? streamMessageId : '',
+    });
   } finally {
     if (!res.writableEnded) res.end();
   }

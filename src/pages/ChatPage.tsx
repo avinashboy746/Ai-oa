@@ -1,63 +1,239 @@
 import {
   ArrowDown,
-  Check,
-  ChevronDown,
+  BookOpen,
   Code2,
-  Copy,
   Download,
-  Edit3,
-  Eye,
   History,
   Loader2,
-  Lock,
   Menu,
   MessageSquare,
-  Mic,
-  Paperclip,
+  PenLine,
   Pencil,
   Pin,
   Plus,
   Puzzle,
-  RefreshCw,
   RotateCcw,
   Search,
-  Send,
   Settings,
-  Square,
+  Sparkles,
   Trash2,
   User,
-  Volume2,
-  VolumeX,
+  WifiOff,
   Wrench,
   X,
 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react';
+  ChatComposer,
+  type ChatComposerHandle,
+  type ComposerPayload,
+} from '../components/ChatComposer.tsx';
+import { ChatMessageRow } from '../components/ChatMessageRow.tsx';
 import { LivePreviewModal } from '../components/LivePreviewModal.tsx';
 import { MarkdownMessage } from '../components/MarkdownMessage.tsx';
+import { ModelPresetIcon, ModelSelector } from '../components/ModelSelector.tsx';
 import { OALogo } from '../components/OALogo.tsx';
 import { PWAInstallButton } from '../components/PWAInstallButton.tsx';
 import { ThemeToggle } from '../components/ThemeToggle.tsx';
 import { UserAvatar } from '../components/UserAvatar.tsx';
-import {
-  VoiceInputButton,
-  type VoiceControls,
-  type VoiceState,
-} from '../components/VoiceInputButton.tsx';
-import { useSpeechPlayback } from '../hooks/useSpeechPlayback.ts';
 import { getTodayDateKey, useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
-import { STARTER_PROMPTS } from '../lib/defaults.ts';
+import { useOnlineStatus } from '../hooks/usePWAInstall.ts';
+import { useSpeechPlayback } from '../hooks/useSpeechPlayback.ts';
 import { apiFetch, friendlyHttpError, timestampToMs } from '../lib/api.ts';
+import {
+  getDefaultPresetForTier,
+  MODEL_PRESETS,
+  type ModelPreset,
+} from '../lib/models.ts';
 import { loadPreferences, type ChatMode, type PreferredLanguage } from '../lib/preferences.ts';
-import { buildPreviewDocument } from '../lib/previewUtils.ts';
-import type { ChatMessage, Conversation, KnowledgeDoc, ModelId } from '../types/oa.ts';
+import type {
+  ChatAttachment,
+  ChatMessage,
+  Conversation,
+  KnowledgeDoc,
+  ModelId,
+  ProviderStatus,
+} from '../types/oa.ts';
+
+type WelcomeCategoryId = 'coding' | 'writing' | 'learning' | 'general';
+
+interface WelcomePromptCard {
+  title: string;
+  subtitle: string;
+  prompt: string;
+  presetId?: ModelPreset['id'];
+  chatMode?: ChatMode;
+}
+
+const WELCOME_CATEGORIES: Array<{
+  id: WelcomeCategoryId;
+  label: string;
+  icon: typeof Code2;
+  accent: string;
+  prompts: WelcomePromptCard[];
+}> = [
+  {
+    id: 'coding',
+    label: 'Coding',
+    icon: Code2,
+    accent: 'text-sky-500 dark:text-sky-400',
+    prompts: [
+      {
+        title: 'Build a responsive landing page',
+        subtitle: 'Complete single-file HTML, CSS & JS with live preview',
+        prompt:
+          'Build a clean, modern responsive SaaS landing page in a single HTML file with dark theme, hero section, feature grid, pricing cards, and smooth mobile navigation.',
+        presetId: 'atlas-code',
+        chatMode: 'coding',
+      },
+      {
+        title: 'Debug my React or JS error',
+        subtitle: 'Find root causes and write a safe, minimal fix',
+        prompt:
+          'Help me debug a React TypeScript issue. First ask me for the error message and relevant snippet, then explain the root cause and fix step by step.',
+        presetId: 'oa-reasoning',
+        chatMode: 'coding',
+      },
+      {
+        title: 'Design a REST API backend',
+        subtitle: 'Node.js, validation, auth middleware & error handling',
+        prompt:
+          'Write a production-ready Express + TypeScript REST API route pattern with input validation, error handling, pagination, and rate limiting.',
+        presetId: 'atlas-code',
+        chatMode: 'coding',
+      },
+      {
+        title: 'Refactor messy code cleanly',
+        subtitle: 'Improve readability, performance & type safety',
+        prompt:
+          'I want to refactor a large messy component into clean modular functions without breaking existing features. Share a checklist and ask me to paste the code.',
+        presetId: 'oa-core',
+        chatMode: 'coding',
+      },
+    ],
+  },
+  {
+    id: 'writing',
+    label: 'Writing',
+    icon: PenLine,
+    accent: 'text-amber-500 dark:text-amber-400',
+    prompts: [
+      {
+        title: 'Draft a professional email',
+        subtitle: 'Clear, concise, polite tone tailored to your audience',
+        prompt:
+          'Draft a crisp, polite follow-up email to a client about a project timeline update. Provide a formal version and a friendly version.',
+        presetId: 'oa-core',
+        chatMode: 'chat',
+      },
+      {
+        title: 'Write in Hindi / Hinglish',
+        subtitle: 'Natural captions, scripts, and announcements',
+        prompt:
+          'Write an engaging Hinglish launch announcement for a new tech community server — keep it natural, short, and punchy without cringe.',
+        presetId: 'helios-flash',
+        chatMode: 'chat',
+      },
+      {
+        title: 'Polish my rough notes',
+        subtitle: 'Turn bullets into a structured doc or proposal',
+        prompt:
+          'I have rough bullet points that I want turned into a clean, executive-ready summary. Ask me to paste them and suggest a structure.',
+        presetId: 'veritas-studio',
+        chatMode: 'chat',
+      },
+      {
+        title: 'Create a README file',
+        subtitle: 'Setup, features, env vars & deployment guide',
+        prompt:
+          'Write a clean GitHub README.md template for a modern full-stack web app including setup instructions, environment variables, and scripts.',
+        presetId: 'atlas-code',
+        chatMode: 'coding',
+      },
+    ],
+  },
+  {
+    id: 'learning',
+    label: 'Learning',
+    icon: BookOpen,
+    accent: 'text-emerald-500 dark:text-emerald-400',
+    prompts: [
+      {
+        title: 'Explain a concept simply',
+        subtitle: 'Clear analogy + real example, zero fluff',
+        prompt:
+          'Explain how async/await and Promises work in JavaScript in simple Hinglish with one practical API fetch example.',
+        presetId: 'helios-flash',
+        chatMode: 'chat',
+      },
+      {
+        title: 'Create a 14-day study plan',
+        subtitle: 'Actionable daily milestones with practice tasks',
+        prompt:
+          'Create a practical 14-day learning roadmap to go from beginner to confident in TypeScript with one small project each week.',
+        presetId: 'oa-core',
+        chatMode: 'chat',
+      },
+      {
+        title: 'Quiz me on a topic',
+        subtitle: 'Interactive multiple-choice practice questions',
+        prompt:
+          'Quiz me with 5 practical questions on HTTP status codes, cookies, and authentication security. Ask one question at a time and wait for my answer.',
+        presetId: 'oa-reasoning',
+        chatMode: 'chat',
+      },
+      {
+        title: 'Compare two technologies',
+        subtitle: 'Honest trade-offs, performance & when to pick each',
+        prompt:
+          'Compare PostgreSQL vs MongoDB in a concise table covering schema, scaling, queries, and real-world use cases.',
+        presetId: 'helios-pro',
+        chatMode: 'chat',
+      },
+    ],
+  },
+  {
+    id: 'general',
+    label: 'General AI',
+    icon: Sparkles,
+    accent: 'text-indigo-500 dark:text-indigo-400',
+    prompts: [
+      {
+        title: 'Brainstorm product ideas',
+        subtitle: 'Practical apps you can actually build & ship fast',
+        prompt:
+          'Suggest 5 practical micro-SaaS or Discord utility ideas that a solo developer can build in one weekend and explain who pays for each.',
+        presetId: 'oa-core',
+        chatMode: 'chat',
+      },
+      {
+        title: 'Plan a project step by step',
+        subtitle: 'Scope, architecture, risks & launch checklist',
+        prompt:
+          'Help me break down a new web app idea into an MVP roadmap. Ask me 3 quick clarifying questions first so the plan fits my goal.',
+        presetId: 'oa-reasoning',
+        chatMode: 'chat',
+      },
+      {
+        title: 'Summarize a long text',
+        subtitle: 'Key takeaways, action items & next steps',
+        prompt:
+          'Ask me to paste a long article, error log, or meeting note and summarize it into key points, decisions, and action items.',
+        presetId: 'helios-flash',
+        chatMode: 'chat',
+      },
+      {
+        title: 'Quick math & daily help',
+        subtitle: 'Fast calculations, conversions & clear answers',
+        prompt:
+          'Help me calculate monthly hosting and API budget for 1,000 active users with free vs paid tier assumptions.',
+        presetId: 'oa-core',
+        chatMode: 'chat',
+      },
+    ],
+  },
+];
 
 function buildRagContext(queryText: string, docs: KnowledgeDoc[]): string {
   if (!docs.length || !queryText.trim()) return '';
@@ -97,21 +273,26 @@ function buildRagContext(queryText: string, docs: KnowledgeDoc[]): string {
 interface SendOptions {
   overrideText?: string;
   overrideHistory?: ChatMessage[];
-  overrideModel?: ModelId;
+  overridePreset?: ModelPreset;
+  overrideChatMode?: ChatMode;
   skipPersistUserMsg?: boolean;
   existingConvId?: string | null;
+  composerPayload?: ComposerPayload;
 }
 
 interface FailedAttempt {
   text: string;
   history: ChatMessage[];
-  model: ModelId;
+  preset: ModelPreset;
   convId: string | null;
   skipPersistUserMsg: boolean;
+  mediaAttachments?: ChatAttachment[];
+  clientMessageId?: string;
 }
 
-const IDLE_STREAM_TIMEOUT_MS = 45_000;
-const MAX_STREAM_DURATION_MS = 180_000;
+const PAGE_SIZE = 40;
+const IDLE_STREAM_TIMEOUT_MS = 50_000;
+const MAX_STREAM_DURATION_MS = 210_000;
 const STREAM_RENDER_INTERVAL_MS = 75;
 
 function parseSseBlock(block: string): { event: string; payload: Record<string, unknown> } | null {
@@ -133,8 +314,16 @@ function parseSseBlock(block: string): { event: string; payload: Record<string, 
   }
 }
 
+function makeClientMessageId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `cm_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function ChatPage() {
   const { navigate, query: routeQuery } = useRouter();
+  const isOnline = useOnlineStatus();
   const {
     profile,
     authReady,
@@ -154,29 +343,31 @@ export function ChatPage() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [nextBeforeCursor, setNextBeforeCursor] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadingChats, setLoadingChats] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
 
-  const [selectedModel, setSelectedModel] = useState<ModelId>('OA_AI_V1');
+  const [selectedPreset, setSelectedPreset] = useState<ModelPreset>(MODEL_PRESETS[0]);
+  const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>([]);
+  const [welcomeCategory, setWelcomeCategory] = useState<WelcomeCategoryId>('coding');
+
   const [chatMode, setChatMode] = useState<ChatMode>(initialPrefs.defaultChatMode);
   const [preferredLang, setPreferredLang] = useState<PreferredLanguage>(initialPrefs.language);
   const [autoScrollEnabled, setAutoScrollEnabled] = useState<boolean>(initialPrefs.autoScroll);
   const [selectedToolId, setSelectedToolId] = useState<string>('');
-  const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const [input, setInput] = useState('');
-  const [attachment, setAttachment] = useState<{ name: string; content: string } | null>(null);
   const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN'>(
     initialPrefs.language === 'hi' ? 'hi-IN' : 'en-IN',
   );
-  const [voiceState, setVoiceState] = useState<VoiceState | null>(null);
-  const [autoSendVoice, setAutoSendVoice] = useState(false);
   const [autoSpeakReplies, setAutoSpeakReplies] = useState(initialPrefs.autoReadReplies);
 
-  const voiceControlsRef = useRef<VoiceControls | null>(null);
+  const composerRef = useRef<ChatComposerHandle | null>(null);
   const sendMessageRef = useRef<((opts?: SendOptions) => Promise<void>) | null>(null);
   const autoSpeakRepliesRef = useRef(initialPrefs.autoReadReplies);
+
   const {
     speakingId,
     loadingId: speakingLoadingId,
@@ -188,7 +379,6 @@ export function ChatPage() {
     autoSpeakRepliesRef.current = autoSpeakReplies;
   }, [autoSpeakReplies]);
 
-  // Sync preferences when returning from Settings
   useEffect(() => {
     const syncPrefs = () => {
       const p = loadPreferences();
@@ -199,32 +389,6 @@ export function ChatPage() {
     window.addEventListener('focus', syncPrefs);
     return () => window.removeEventListener('focus', syncPrefs);
   }, []);
-
-  const handleVoiceText = useCallback((spoken: string) => {
-    const clean = spoken.trim();
-    if (!clean) return;
-    setChatError(null);
-    setInput((prev) => (prev.trim() ? `${prev.trim()} ${clean}` : clean));
-  }, []);
-
-  const handleDirectVoiceSend = useCallback((spoken: string) => {
-    const clean = spoken.trim();
-    if (!clean) return;
-    setChatError(null);
-    void sendMessageRef.current?.({ overrideText: clean });
-  }, []);
-
-  const handleVoiceError = useCallback((message: string) => {
-    setChatError(message);
-  }, []);
-
-  const handleVoiceStateChange = useCallback(
-    (next: VoiceState) => {
-      if (next.isListening) stopSpeaking();
-      setVoiceState(next);
-    },
-    [stopSpeaking],
-  );
 
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
@@ -248,13 +412,12 @@ export function ChatPage() {
   const streamedTextRef = useRef('');
   const streamFlushTimerRef = useRef<number | null>(null);
   const activeConvIdRef = useRef<string | null>(null);
-  const streamModelRef = useRef<ModelId>('OA_AI_V1');
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const streamPresetRef = useRef<ModelPreset>(MODEL_PRESETS[0]);
+  const streamMsgIdRef = useRef<string>('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
-  const modelMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     activeConvIdRef.current = activeConversationId;
@@ -264,6 +427,8 @@ export function ChatPage() {
     () => plans.find((p) => p.id === (profile?.plan || 'free')) ?? plans[0],
     [plans, profile?.plan],
   );
+
+  const allowV2 = Boolean(activePlan.allowV2 || isAdmin);
 
   const activeTool = useMemo(
     () => plugins.find((p) => p.id === selectedToolId),
@@ -275,6 +440,11 @@ export function ChatPage() {
     [conversations, activeConversationId],
   );
 
+  const activeWelcomeCat = useMemo(
+    () => WELCOME_CATEGORIES.find((c) => c.id === welcomeCategory) ?? WELCOME_CATEGORIES[0],
+    [welcomeCategory],
+  );
+
   const clearFlushTimer = useCallback(() => {
     if (streamFlushTimerRef.current !== null) {
       window.clearTimeout(streamFlushTimerRef.current);
@@ -282,17 +452,14 @@ export function ChatPage() {
     }
   }, []);
 
-  const scheduleStreamRender = useCallback(
-    (text: string) => {
-      streamedTextRef.current = text;
-      if (streamFlushTimerRef.current !== null) return;
-      streamFlushTimerRef.current = window.setTimeout(() => {
-        streamFlushTimerRef.current = null;
-        setStreamingContent(streamedTextRef.current);
-      }, STREAM_RENDER_INTERVAL_MS);
-    },
-    [],
-  );
+  const scheduleStreamRender = useCallback((text: string) => {
+    streamedTextRef.current = text;
+    if (streamFlushTimerRef.current !== null) return;
+    streamFlushTimerRef.current = window.setTimeout(() => {
+      streamFlushTimerRef.current = null;
+      setStreamingContent(streamedTextRef.current);
+    }, STREAM_RENDER_INTERVAL_MS);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -300,18 +467,6 @@ export function ChatPage() {
       abortRef.current?.abort();
     };
   }, [clearFlushTimer]);
-
-  // Close model menu on outside click
-  useEffect(() => {
-    if (!modelMenuOpen) return;
-    const onClick = (e: MouseEvent) => {
-      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
-        setModelMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, [modelMenuOpen]);
 
   const handleViewportScroll = useCallback(() => {
     const el = scrollContainerRef.current;
@@ -334,7 +489,6 @@ export function ChatPage() {
     if (!autoScrollEnabled || !isNearBottomRef.current) return;
     const el = scrollContainerRef.current;
     if (!el) return;
-    // Instant scroll while actively streaming avoids jitter & fighting user scroll
     el.scrollTop = el.scrollHeight;
   }, [messages, streamingContent, autoScrollEnabled]);
 
@@ -358,13 +512,17 @@ export function ChatPage() {
     async (convId: string) => {
       if (!profile) return;
       try {
-        const data = await apiFetch<{ messages: ChatMessage[] }>(
-          `/api/conversations/${encodeURIComponent(convId)}/messages`,
-        );
+        const data = await apiFetch<{
+          messages: ChatMessage[];
+          hasMore?: boolean;
+          nextBefore?: string | null;
+        }>(`/api/conversations/${encodeURIComponent(convId)}/messages?limit=${PAGE_SIZE}`);
         const loaded = [...(data.messages || [])].sort(
           (a, b) => timestampToMs(a.createdAt) - timestampToMs(b.createdAt),
         );
         setMessages(loaded);
+        setHasMoreMessages(Boolean(data.hasMore));
+        setNextBeforeCursor(data.nextBefore ?? null);
         window.requestAnimationFrame(() => scrollToBottom('auto'));
       } catch (error) {
         setChatError(error instanceof Error ? error.message : 'Unable to load chat messages.');
@@ -373,17 +531,50 @@ export function ChatPage() {
     [profile, scrollToBottom],
   );
 
-  useEffect(() => {
-    if (profile) {
-      void loadConversations();
-      void apiFetch<{ docs: KnowledgeDoc[] }>('/api/knowledge')
-        .then((data) => {
-          setKnowledgeDocs(data.docs || []);
-        })
-        .catch(() => {
-          // RAG knowledge base optional
-        });
+  const handleLoadOlderMessages = async () => {
+    if (!activeConversationId || !nextBeforeCursor || loadingOlder) return;
+    const container = scrollContainerRef.current;
+    const prevScrollHeight = container?.scrollHeight ?? 0;
+    const prevScrollTop = container?.scrollTop ?? 0;
+    setLoadingOlder(true);
+    try {
+      const data = await apiFetch<{
+        messages: ChatMessage[];
+        hasMore?: boolean;
+        nextBefore?: string | null;
+      }>(
+        `/api/conversations/${encodeURIComponent(activeConversationId)}/messages?limit=${PAGE_SIZE}&before=${encodeURIComponent(nextBeforeCursor)}`,
+      );
+      const older = [...(data.messages || [])].sort(
+        (a, b) => timestampToMs(a.createdAt) - timestampToMs(b.createdAt),
+      );
+      setMessages((prev) => {
+        const existingIds = new Set(prev.map((m) => m.id));
+        return [...older.filter((m) => !existingIds.has(m.id)), ...prev];
+      });
+      setHasMoreMessages(Boolean(data.hasMore));
+      setNextBeforeCursor(data.nextBefore ?? null);
+      window.requestAnimationFrame(() => {
+        if (container) {
+          container.scrollTop = container.scrollHeight - prevScrollHeight + prevScrollTop;
+        }
+      });
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : 'Unable to load earlier messages.');
+    } finally {
+      setLoadingOlder(false);
     }
+  };
+
+  useEffect(() => {
+    if (!profile) return;
+    void loadConversations();
+    void apiFetch<{ docs: KnowledgeDoc[] }>('/api/knowledge')
+      .then((data) => setKnowledgeDocs(data.docs || []))
+      .catch(() => undefined);
+    void apiFetch<{ providers: ProviderStatus[] }>('/api/providers/status')
+      .then((data) => setProviderStatuses(data.providers || []))
+      .catch(() => undefined);
   }, [profile, loadConversations]);
 
   useEffect(() => {
@@ -395,7 +586,9 @@ export function ChatPage() {
       void loadMessages(cid);
     }
     if (toolParam) setSelectedToolId(toolParam);
-    if (promptParam) setInput(promptParam);
+    if (promptParam) {
+      window.requestAnimationFrame(() => composerRef.current?.setText(promptParam));
+    }
   }, [routeQuery, profile, loadMessages]);
 
   useEffect(() => {
@@ -405,36 +598,49 @@ export function ChatPage() {
     }
     const start = Date.now();
     setStreamElapsedMs(0);
-    const id = window.setInterval(() => {
-      setStreamElapsedMs(Date.now() - start);
-    }, 100);
+    const id = window.setInterval(() => setStreamElapsedMs(Date.now() - start), 100);
     return () => window.clearInterval(id);
   }, [isStreaming]);
 
-  const handleSelectModel = (model: ModelId) => {
-    setModelMenuOpen(false);
-    if (model === 'OA_AI_V2' && !activePlan.allowV2 && !isAdmin) {
-      setUpgradePrompt(true);
-      return;
-    }
-    setSelectedModel(model);
-  };
+  const handleSelectPreset = useCallback(
+    (preset: ModelPreset) => {
+      if (preset.tier === 'OA_AI_V2' && !allowV2) {
+        setUpgradePrompt(true);
+        return;
+      }
+      setSelectedPreset(preset);
+      if (preset.defaultChatMode) {
+        setChatMode(preset.defaultChatMode);
+      }
+    },
+    [allowV2],
+  );
 
   const commitPartialStream = useCallback(
-    (labelSuffix: string) => {
+    (markPartial = true) => {
       const partial = streamedTextRef.current.trim();
       if (!partial || !profile) return;
       const nowIso = new Date().toISOString();
+      const id = streamMsgIdRef.current || `partial_${Date.now()}`;
       const partialMsg: ChatMessage = {
-        id: `partial_${Date.now()}`,
+        id,
         ownerId: profile.uid,
         conversationId: activeConvIdRef.current || '',
         role: 'assistant',
-        content: `${partial}\n\n*${labelSuffix}*`,
-        model: streamModelRef.current,
+        content: partial,
+        model: streamPresetRef.current.tier,
+        partial: markPartial,
         createdAt: nowIso,
       };
-      setMessages((prev) => [...prev, partialMsg]);
+      setMessages((prev) => {
+        const idx = prev.findIndex((m) => m.id === id);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = partialMsg;
+          return copy;
+        }
+        return [...prev, partialMsg];
+      });
     },
     [profile],
   );
@@ -444,8 +650,9 @@ export function ChatPage() {
     clearFlushTimer();
     abortRef.current?.abort();
     abortRef.current = null;
-    commitPartialStream('Generation stopped.');
+    commitPartialStream(true);
     streamedTextRef.current = '';
+    streamMsgIdRef.current = '';
     setStreamingContent('');
     setIsStreaming(false);
     sendingRef.current = false;
@@ -458,10 +665,13 @@ export function ChatPage() {
     abortRef.current = null;
     sendingRef.current = false;
     streamedTextRef.current = '';
+    streamMsgIdRef.current = '';
     setIsStreaming(false);
     setStreamingContent('');
     setActiveConversationId(null);
     setMessages([]);
+    setHasMoreMessages(false);
+    setNextBeforeCursor(null);
     setChatError(null);
     setLastFailedAttempt(null);
     setSidebarOpen(false);
@@ -470,7 +680,6 @@ export function ChatPage() {
     navigate('/chat', true);
   }, [stopSpeaking, clearFlushTimer, navigate]);
 
-  // Keyboard shortcuts: Ctrl/Cmd+K search, Alt+N new chat, Esc stop/close
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -480,17 +689,13 @@ export function ChatPage() {
       } else if (e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         handleNewChat();
-      } else if (e.key === 'Escape') {
-        if (modelMenuOpen) {
-          setModelMenuOpen(false);
-        } else if (isStreaming) {
-          handleStop();
-        }
+      } else if (e.key === 'Escape' && isStreaming) {
+        handleStop();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleNewChat, handleStop, isStreaming, modelMenuOpen]);
+  }, [handleNewChat, handleStop, isStreaming]);
 
   const handleSelectConversation = (conv: Conversation) => {
     clearFlushTimer();
@@ -498,10 +703,13 @@ export function ChatPage() {
     abortRef.current = null;
     sendingRef.current = false;
     streamedTextRef.current = '';
+    streamMsgIdRef.current = '';
     setIsStreaming(false);
     setStreamingContent('');
     setActiveConversationId(conv.id);
-    setSelectedModel(conv.model);
+    if (conv.model !== selectedPreset.tier) {
+      setSelectedPreset(getDefaultPresetForTier(conv.model));
+    }
     if (conv.toolId) setSelectedToolId(conv.toolId);
     setChatError(null);
     setLastFailedAttempt(null);
@@ -579,7 +787,7 @@ export function ChatPage() {
       '---',
       '',
       ...messages.map((m) => {
-        const who = m.role === 'user' ? 'You' : `OA AI (${m.model === 'OA_AI_V2' ? 'V2' : 'V1'})`;
+        const who = m.role === 'user' ? 'You' : `OA AI (${m.model === 'OA_AI_V2' ? 'Pro' : 'Core'})`;
         return `### ${who}\n\n${m.content}\n`;
       }),
     ];
@@ -595,29 +803,15 @@ export function ChatPage() {
     URL.revokeObjectURL(url);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 150_000) {
-      setChatError('Attached text file must be under 150 KB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = typeof reader.result === 'string' ? reader.result : '';
-      setAttachment({ name: file.name, content: content.slice(0, 20000) });
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
   const sendMessage = async (opts: SendOptions = {}) => {
     const {
       overrideText,
       overrideHistory,
-      overrideModel,
+      overridePreset,
+      overrideChatMode,
       skipPersistUserMsg = false,
       existingConvId,
+      composerPayload,
     } = opts;
 
     if (sendingRef.current) return;
@@ -634,12 +828,16 @@ export function ChatPage() {
       setChatError('OA AI is currently in maintenance mode. Please check back shortly.');
       return;
     }
+    if (!navigator.onLine) {
+      setChatError('You are offline right now. Your draft is saved — reconnect and click Send.');
+      return;
+    }
 
-    const usingComposer = overrideText === undefined;
-    const baseText = (overrideText ?? input).trim();
-    const pendingAttachment = usingComposer ? attachment : null;
-    const combinedText = pendingAttachment
-      ? `${baseText}\n\n[Attached file: ${pendingAttachment.name}]\n\`\`\`\n${pendingAttachment.content}\n\`\`\``
+    const baseText = (overrideText ?? composerPayload?.text ?? '').trim();
+    const pendingFile = composerPayload?.textAttachment ?? null;
+    const mediaAttachments = composerPayload?.mediaAttachments ?? [];
+    const combinedText = pendingFile
+      ? `${baseText}\n\n[Attached file: ${pendingFile.name}]\n\`\`\`\n${pendingFile.content}\n\`\`\``
       : baseText;
 
     if (!combinedText) return;
@@ -653,14 +851,17 @@ export function ChatPage() {
       return;
     }
 
-    const modelToUse: ModelId = overrideModel ?? selectedModel;
-    if (modelToUse === 'OA_AI_V2' && !activePlan.allowV2 && !isAdmin) {
+    const presetToUse = overridePreset ?? selectedPreset;
+    const modelToUse: ModelId = presetToUse.tier;
+    const modeToUse: ChatMode = overrideChatMode ?? chatMode;
+    if (modelToUse === 'OA_AI_V2' && !allowV2) {
       setUpgradePrompt(true);
       return;
     }
 
     sendingRef.current = true;
-    streamModelRef.current = modelToUse;
+    streamPresetRef.current = presetToUse;
+    streamMsgIdRef.current = '';
     setChatError(null);
     setLastFailedAttempt(null);
 
@@ -668,6 +869,7 @@ export function ChatPage() {
     const baseMessages = overrideHistory ?? messages;
     let userMsgPersisted = skipPersistUserMsg;
     let updatedHistory: ChatMessage[] = baseMessages;
+    const clientMessageId = makeClientMessageId();
     let idleTimer: number | null = null;
     let maxTimer: number | null = null;
     let timedOutReason: string | null = null;
@@ -707,9 +909,10 @@ export function ChatPage() {
           {
             method: 'POST',
             body: JSON.stringify({
-              role: 'user',
-              content: combinedText.slice(0, 60000),
+              content: combinedText.slice(0, 120000),
               model: modelToUse,
+              clientMessageId,
+              attachments: mediaAttachments.map((a) => ({ id: a.id })),
             }),
           },
         );
@@ -717,15 +920,13 @@ export function ChatPage() {
         updatedHistory = [...baseMessages, savedMsg.message];
         setMessages(updatedHistory);
       } else {
-        // Retry / regenerate reuses the existing user message at the end of history
         updatedHistory = [...baseMessages];
         setMessages(updatedHistory);
       }
 
-      // Clear composer only AFTER conversation/message save succeeded so user never loses input
-      if (usingComposer) {
-        setInput('');
-        setAttachment(null);
+      // Clear composer only after message save succeeded so nothing is ever lost
+      if (composerPayload) {
+        composerRef.current?.clearDraft();
       }
 
       streamedTextRef.current = '';
@@ -741,16 +942,12 @@ export function ChatPage() {
       const systemPrompt = `${modelCfg?.systemPrompt || ''}${toolAddon}`.trim();
       const ragContext = buildRagContext(combinedText, knowledgeDocs);
 
-      // Optional Bearer token (only present immediately after login/register);
-      // Primary auth uses the HttpOnly session cookie via credentials: 'include'.
       const idToken = await getIdToken();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'X-Requested-With': 'oa-ai',
       };
-      if (idToken) {
-        headers['Authorization'] = `Bearer ${idToken}`;
-      }
+      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -758,14 +955,16 @@ export function ChatPage() {
       const resetIdleTimer = () => {
         if (idleTimer !== null) window.clearTimeout(idleTimer);
         idleTimer = window.setTimeout(() => {
-          timedOutReason = 'The AI response stalled (connection timeout). Please retry.';
+          timedOutReason =
+            'The AI response stalled due to a connection timeout. Any partial output was saved.';
           controller.abort();
         }, IDLE_STREAM_TIMEOUT_MS);
       };
 
       resetIdleTimer();
       maxTimer = window.setTimeout(() => {
-        timedOutReason = 'The response reached the maximum time limit. Partial output has been kept.';
+        timedOutReason =
+          'The response reached the maximum time limit. Partial output was saved — click Continue to finish.';
         controller.abort();
       }, MAX_STREAM_DURATION_MS);
 
@@ -776,19 +975,20 @@ export function ChatPage() {
         body: JSON.stringify({
           conversationId: convId,
           modelId: modelToUse,
-          provider: modelCfg?.provider || 'gemini',
-          fallbackProvider: modelCfg?.fallbackProvider || 'none',
-          modelName:
-            modelCfg?.modelName ||
-            (modelToUse === 'OA_AI_V2' ? 'gemini-helium' : 'gemini-3.5-flash-lite'),
-          thinkingLevel: modelCfg?.thinkingLevel || (modelToUse === 'OA_AI_V2' ? 'low' : 'minimal'),
+          provider: presetToUse.preferredProvider,
+          fallbackProvider: presetToUse.fallbackProvider,
+          modelName: presetToUse.defaultModelName || modelCfg?.modelName,
+          thinkingLevel: presetToUse.thinkingLevel || modelCfg?.thinkingLevel || 'minimal',
           systemPrompt,
           ragContext,
-          chatMode,
+          chatMode: modeToUse,
           language: preferredLang,
-          messages: updatedHistory.slice(-20).map((m) => ({
+          messages: updatedHistory.slice(-22).map((m) => ({
             role: m.role === 'assistant' ? 'assistant' : 'user',
-            content: m.content,
+            content:
+              m.attachments && m.attachments.length > 0
+                ? `${m.content}\n\n[Attached images: ${m.attachments.map((a) => a.name).join(', ')}]`
+                : m.content,
           })),
         }),
         signal: controller.signal,
@@ -810,28 +1010,39 @@ export function ChatPage() {
       const decoder = new TextDecoder();
       let buffer = '';
       let accumulated = '';
-      let metaProvider = modelCfg?.provider || 'gemini';
+      let metaProvider = String(presetToUse.preferredProvider);
       let metaLatency = 0;
       let metaTokens = 0;
       let metaMessageId = '';
       let streamError: string | null = null;
+      let saveWarning: string | null = null;
 
       const handleBlock = (block: string) => {
         const parsed = parseSseBlock(block);
         if (!parsed) return;
         const { event: ev, payload } = parsed;
-        if (ev === 'delta' && typeof payload.text === 'string') {
+        if (ev === 'meta' && typeof payload.messageId === 'string' && payload.messageId) {
+          streamMsgIdRef.current = payload.messageId;
+          metaMessageId = payload.messageId;
+        } else if (ev === 'delta' && typeof payload.text === 'string') {
           accumulated += payload.text;
           scheduleStreamRender(accumulated);
         } else if (ev === 'done') {
-          if (typeof payload.provider === 'string') {
-            metaProvider = payload.provider as typeof metaProvider;
-          }
+          if (typeof payload.provider === 'string') metaProvider = payload.provider;
           if (typeof payload.latencyMs === 'number') metaLatency = payload.latencyMs;
           if (typeof payload.tokenEstimate === 'number') metaTokens = payload.tokenEstimate;
-          if (typeof payload.messageId === 'string') metaMessageId = payload.messageId;
+          if (typeof payload.messageId === 'string' && payload.messageId) {
+            metaMessageId = payload.messageId;
+          }
+          if (typeof payload.saveWarning === 'string' && payload.saveWarning) {
+            saveWarning = payload.saveWarning;
+          }
         } else if (ev === 'error' && typeof payload.message === 'string') {
           streamError = payload.message;
+          if (typeof payload.savedMessageId === 'string' && payload.savedMessageId) {
+            streamMsgIdRef.current = payload.savedMessageId;
+            metaMessageId = payload.savedMessageId;
+          }
         }
       };
 
@@ -842,17 +1053,12 @@ export function ChatPage() {
         buffer += decoder.decode(value, { stream: true });
         const blocks = buffer.split(/\r?\n\r?\n/);
         buffer = blocks.pop() ?? '';
-        for (const block of blocks) {
-          handleBlock(block);
-        }
+        for (const block of blocks) handleBlock(block);
       }
 
-      // Flush any trailing bytes left at stream EOF
       buffer += decoder.decode();
       if (buffer.trim()) {
-        for (const block of buffer.split(/\r?\n\r?\n/)) {
-          handleBlock(block);
-        }
+        for (const block of buffer.split(/\r?\n\r?\n/)) handleBlock(block);
       }
 
       clearWatchdogs();
@@ -860,13 +1066,14 @@ export function ChatPage() {
 
       if (streamError) {
         if (accumulated.trim()) {
-          commitPartialStream(streamError);
+          commitPartialStream(true);
+          setChatError(`${streamError} Click Continue on the message to resume.`);
         } else {
           setChatError(streamError);
           setLastFailedAttempt({
             text: combinedText,
             history: updatedHistory,
-            model: modelToUse,
+            preset: presetToUse,
             convId,
             skipPersistUserMsg: true,
           });
@@ -879,7 +1086,7 @@ export function ChatPage() {
         setLastFailedAttempt({
           text: combinedText,
           history: updatedHistory,
-          model: modelToUse,
+          preset: presetToUse,
           convId,
           skipPersistUserMsg: true,
         });
@@ -888,7 +1095,7 @@ export function ChatPage() {
 
       const nowIso = new Date().toISOString();
       const assistantMsg: ChatMessage = {
-        id: metaMessageId || `msg_${Date.now()}`,
+        id: metaMessageId || streamMsgIdRef.current || `msg_${Date.now()}`,
         ownerId: profile.uid,
         conversationId: convId,
         role: 'assistant',
@@ -897,10 +1104,19 @@ export function ChatPage() {
         provider: metaProvider,
         latencyMs: metaLatency,
         tokenEstimate: metaTokens || Math.max(1, Math.round(accumulated.length / 4)),
+        partial: false,
         createdAt: nowIso,
       };
 
-      setMessages((prev) => [...prev, assistantMsg]);
+      setMessages((prev) => {
+        const idx = prev.findIndex((m) => m.id === assistantMsg.id);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = assistantMsg;
+          return copy;
+        }
+        return [...prev, assistantMsg];
+      });
       setConversations((prev) =>
         prev.map((c) =>
           c.id === convId
@@ -915,6 +1131,10 @@ export function ChatPage() {
         ),
       );
 
+      if (saveWarning) {
+        setChatError(saveWarning);
+      }
+
       void refreshProfile();
       if (autoSpeakRepliesRef.current) {
         void speakMessage(assistantMsg.id, accumulated, voiceLang);
@@ -925,7 +1145,6 @@ export function ChatPage() {
       const isAbort = (err as { name?: string })?.name === 'AbortError';
 
       if (isAbort && !timedOutReason) {
-        // User clicked Stop (handleStop already handled partial commit)
         return;
       }
 
@@ -936,26 +1155,28 @@ export function ChatPage() {
           : 'Unable to complete AI request. Please try again.';
 
       if (streamedTextRef.current.trim()) {
-        commitPartialStream(errText);
+        commitPartialStream(true);
+        setChatError(`${errText} Click Continue to resume from the saved output.`);
       } else {
         setChatError(errText);
-        // Restore user input only if the message was never saved yet
-        if (!userMsgPersisted && usingComposer) {
-          setInput(baseText);
-          if (pendingAttachment) setAttachment(pendingAttachment);
+        if (!userMsgPersisted && composerPayload) {
+          composerRef.current?.restorePayload(composerPayload);
         }
         setLastFailedAttempt({
           text: combinedText,
           history: updatedHistory,
-          model: modelToUse,
+          preset: presetToUse,
           convId,
           skipPersistUserMsg: userMsgPersisted,
+          mediaAttachments,
+          clientMessageId,
         });
       }
     } finally {
       clearWatchdogs();
       clearFlushTimer();
       streamedTextRef.current = '';
+      streamMsgIdRef.current = '';
       setIsStreaming(false);
       setStreamingContent('');
       abortRef.current = null;
@@ -965,6 +1186,28 @@ export function ChatPage() {
 
   sendMessageRef.current = (opts?: SendOptions) => sendMessage(opts);
 
+  const handleComposerSend = useCallback((payload: ComposerPayload) => {
+    void sendMessageRef.current?.({ composerPayload: payload });
+  }, []);
+
+  const handleDirectVoiceSend = useCallback((spoken: string) => {
+    const clean = spoken.trim();
+    if (!clean) return;
+    setChatError(null);
+    void sendMessageRef.current?.({ overrideText: clean });
+  }, []);
+
+  const handleComposerError = useCallback((message: string) => {
+    setChatError(message);
+  }, []);
+
+  const handleVoiceActiveChange = useCallback(
+    (listening: boolean) => {
+      if (listening) stopSpeaking();
+    },
+    [stopSpeaking],
+  );
+
   const handleRetryFailed = () => {
     if (!lastFailedAttempt || isStreaming) return;
     const attempt = lastFailedAttempt;
@@ -973,13 +1216,13 @@ export function ChatPage() {
     void sendMessage({
       overrideText: attempt.text,
       overrideHistory: attempt.history,
-      overrideModel: attempt.model,
+      overridePreset: attempt.preset,
       existingConvId: attempt.convId,
       skipPersistUserMsg: attempt.skipPersistUserMsg,
     });
   };
 
-  const handleCopyMessage = async (id: string, text: string) => {
+  const handleCopyMessage = useCallback(async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
@@ -987,58 +1230,90 @@ export function ChatPage() {
     } catch {
       // Ignore clipboard failure
     }
-  };
+  }, []);
 
-  const handleRegenerate = async () => {
+  const handleSpeakRow = useCallback(
+    (id: string, text: string) => {
+      void speakMessage(id, text, voiceLang);
+    },
+    [speakMessage, voiceLang],
+  );
+
+  const handleStartEdit = useCallback((msg: ChatMessage) => {
+    setEditingMsgId(msg.id);
+    setEditingMsgText(msg.content);
+  }, []);
+
+  const handleCancelEdit = useCallback(() => {
+    setEditingMsgId(null);
+  }, []);
+
+  const handlePreviewHtml = useCallback((html: string) => {
+    setPreviewHtml(html);
+  }, []);
+
+  const handleRegenerate = useCallback(async () => {
     if (isStreaming || messages.length === 0) return;
     const lastUserIdx = [...messages].map((m) => m.role).lastIndexOf('user');
     if (lastUserIdx < 0) return;
     const lastUserMsg = messages[lastUserIdx];
     const historyUpToUser = messages.slice(0, lastUserIdx + 1);
-    await sendMessage({
+    await sendMessageRef.current?.({
       overrideText: lastUserMsg.content,
       overrideHistory: historyUpToUser,
-      overrideModel: selectedModel,
+      overridePreset: selectedPreset,
       existingConvId: activeConversationId,
       skipPersistUserMsg: true,
     });
-  };
+  }, [isStreaming, messages, selectedPreset, activeConversationId]);
 
-  const handleSaveEditedMessage = async (msg: ChatMessage) => {
-    const clean = editingMsgText.trim();
-    setEditingMsgId(null);
-    if (!clean || !activeConversationId) return;
-    try {
-      await apiFetch(
-        `/api/conversations/${encodeURIComponent(activeConversationId)}/messages/${encodeURIComponent(msg.id)}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ content: clean }),
-        },
-      );
-      const idx = messages.findIndex((m) => m.id === msg.id);
-      const updatedMsg: ChatMessage = { ...msg, content: clean };
-      const historyUpToEdited =
-        idx >= 0 ? [...messages.slice(0, idx), updatedMsg] : [updatedMsg];
-      setMessages(historyUpToEdited);
-      if (msg.role === 'user') {
-        await sendMessage({
-          overrideText: clean,
-          overrideHistory: historyUpToEdited,
-          overrideModel: selectedModel,
-          existingConvId: activeConversationId,
-          skipPersistUserMsg: true,
-        });
+  const handleResumePartial = useCallback(
+    (msg: ChatMessage) => {
+      if (isStreaming) return;
+      const tailSnippet = msg.content.slice(-260).replace(/\n+/g, ' ').trim();
+      const continuePrompt = `Continue exactly where you left off without repeating earlier text. Last snippet: "${tailSnippet}"`;
+      void sendMessageRef.current?.({
+        overrideText: continuePrompt,
+        overridePreset: selectedPreset,
+        existingConvId: activeConversationId,
+      });
+    },
+    [isStreaming, selectedPreset, activeConversationId],
+  );
+
+  const handleSaveEditedMessage = useCallback(
+    async (msg: ChatMessage) => {
+      const clean = editingMsgText.trim();
+      setEditingMsgId(null);
+      if (!clean || !activeConversationId) return;
+      try {
+        await apiFetch(
+          `/api/conversations/${encodeURIComponent(activeConversationId)}/messages/${encodeURIComponent(msg.id)}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ content: clean }),
+          },
+        );
+        const idx = messages.findIndex((m) => m.id === msg.id);
+        const updatedMsg: ChatMessage = { ...msg, content: clean };
+        const historyUpToEdited =
+          idx >= 0 ? [...messages.slice(0, idx), updatedMsg] : [updatedMsg];
+        setMessages(historyUpToEdited);
+        if (msg.role === 'user') {
+          await sendMessageRef.current?.({
+            overrideText: clean,
+            overrideHistory: historyUpToEdited,
+            overridePreset: selectedPreset,
+            existingConvId: activeConversationId,
+            skipPersistUserMsg: true,
+          });
+        }
+      } catch (error) {
+        setChatError(error instanceof Error ? error.message : 'Unable to save edited message.');
       }
-    } catch (error) {
-      setChatError(error instanceof Error ? error.message : 'Unable to save edited message.');
-    }
-  };
-
-  const handleFormSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!isStreaming) void sendMessage();
-  };
+    },
+    [editingMsgText, activeConversationId, messages, selectedPreset],
+  );
 
   const filteredConversations = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -1063,12 +1338,12 @@ export function ChatPage() {
   if (!profile) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#f4f5f9] dark:bg-[#090b10] px-6 text-center">
-        <OALogo size={40} />
+        <OALogo size={42} />
         <h1 className="mt-6 font-display text-2xl font-bold text-[#11141c] dark:text-white">
           Sign in to open OA AI Chat
         </h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-[#9298a8] max-w-sm">
-          Your conversations, Coding Mode preferences, and daily usage sync across the website and installed app.
+          Your conversations, saved drafts, models, and daily usage stay synced securely across devices.
         </p>
         <div className="mt-6 flex items-center gap-3">
           <button
@@ -1092,21 +1367,21 @@ export function ChatPage() {
 
   return (
     <div className="h-screen flex overflow-hidden bg-[#f4f5f9] dark:bg-[#090b10] text-[#11141c] dark:text-white">
-      {/* Mobile Sidebar Overlay */}
+      {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/60 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[1px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       {/* Left Sidebar */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-[272px] shrink-0 flex flex-col border-r border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#11141c] transition-transform duration-200 ${
+        className={`fixed lg:static inset-y-0 left-0 z-40 w-[276px] shrink-0 flex flex-col border-r border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0e1118] transition-transform duration-200 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-white/[0.08]">
+        <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-white/[0.07]">
           <a
             href="/"
             onClick={(e) => {
@@ -1145,11 +1420,15 @@ export function ChatPage() {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search chats (Ctrl+K)"
-              className="w-full rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#090b10] pl-8 pr-3 py-1.5 text-xs text-[#11141c] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#9298a8]/70 focus:outline-none focus:ring-2 focus:ring-[#5865f2]/60"
+              className="w-full rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#090b10] pl-8 pr-3 py-2 text-xs text-[#11141c] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#7f8699] focus:outline-none focus:ring-2 focus:ring-[#5865f2]/50"
             />
           </div>
         </div>
 
+        {/* Recent Conversations */}
+        <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-[#7f8699]">
+          Recent Chats
+        </div>
         <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
           {loadingChats && conversations.length === 0 ? (
             <div className="px-3 py-4 text-xs text-slate-500 dark:text-[#9298a8]">
@@ -1165,7 +1444,7 @@ export function ChatPage() {
               return (
                 <div
                   key={conv.id}
-                  className={`group flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm transition-colors ${
+                  className={`group flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${
                     active
                       ? 'bg-[#5865f2]/15 text-[#424ec7] dark:text-[#b4bcff] font-medium'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
@@ -1232,6 +1511,22 @@ export function ChatPage() {
           )}
         </div>
 
+        {/* Sidebar Model Selection Quick Trigger */}
+        <div className="border-t border-slate-200 dark:border-white/[0.07] px-3 py-2.5">
+          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-[#7f8699]">
+            Active Model
+          </div>
+          <ModelSelector
+            selected={selectedPreset}
+            onSelect={handleSelectPreset}
+            allowV2={allowV2}
+            providerStatuses={providerStatuses}
+            compact
+            direction="up"
+            onLockedSelect={() => setUpgradePrompt(true)}
+          />
+        </div>
+
         {/* Clear Chat History */}
         {conversations.length > 0 && (
           <div className="px-3 pb-2">
@@ -1239,7 +1534,7 @@ export function ChatPage() {
               <button
                 type="button"
                 onClick={() => setConfirmClearAll(true)}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] py-1.5 text-[11px] font-medium text-slate-500 dark:text-[#9298a8] hover:text-red-500 hover:border-red-500/35 transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/[0.08] py-1.5 text-[11px] font-medium text-slate-500 dark:text-[#9298a8] hover:text-red-500 hover:border-red-500/35 transition-colors cursor-pointer"
               >
                 <Trash2 className="h-3 w-3" />
                 <span>Clear chat history</span>
@@ -1267,7 +1562,7 @@ export function ChatPage() {
         )}
 
         {/* Navigation Links */}
-        <div className="border-t border-slate-200 dark:border-white/[0.08] px-2 py-2 grid grid-cols-2 gap-1 text-xs">
+        <div className="border-t border-slate-200 dark:border-white/[0.07] px-2 py-2 grid grid-cols-2 gap-1 text-xs">
           {[
             { label: 'History', icon: History, to: '/history' },
             { label: 'Tools', icon: Wrench, to: '/tools' },
@@ -1290,7 +1585,7 @@ export function ChatPage() {
         </div>
 
         {/* Account Footer */}
-        <div className="border-t border-slate-200 dark:border-white/[0.08] p-3 space-y-2.5">
+        <div className="border-t border-slate-200 dark:border-white/[0.07] p-3 space-y-2.5">
           <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-[#9298a8]">
             <span>Daily usage</span>
             <span className="font-mono tabular-nums">
@@ -1302,16 +1597,16 @@ export function ChatPage() {
             <button
               type="button"
               onClick={() => navigate('/upgrade')}
-              className="w-full rounded-lg border border-[#5865f2]/40 bg-[#5865f2]/10 py-1.5 text-xs font-semibold text-[#5865f2] dark:text-[#b4bcff] hover:bg-[#5865f2]/20 cursor-pointer"
+              className="w-full rounded-xl border border-[#5865f2]/40 bg-[#5865f2]/10 py-1.5 text-xs font-semibold text-[#5865f2] dark:text-[#b4bcff] hover:bg-[#5865f2]/20 cursor-pointer"
             >
-              Upgrade to OA AI V2
+              Upgrade to Pro Models
             </button>
           )}
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => navigate('/profile')}
-              className="flex items-center gap-2.5 min-w-0 flex-1 rounded-lg p-1 hover:bg-slate-100 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+              className="flex items-center gap-2.5 min-w-0 flex-1 rounded-xl p-1 hover:bg-slate-100 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
             >
               <UserAvatar
                 src={profile.avatarUrl}
@@ -1335,8 +1630,8 @@ export function ChatPage() {
 
       {/* Main Chat Pane */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Chat Header */}
-        <header className="h-14 shrink-0 px-4 border-b border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#11141c] flex items-center justify-between gap-3">
+        {/* Clean Minimal Header */}
+        <header className="h-14 shrink-0 px-3 sm:px-5 border-b border-slate-200 dark:border-white/[0.07] bg-white/95 dark:bg-[#0e1118]/95 backdrop-blur-sm flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1347,68 +1642,24 @@ export function ChatPage() {
               <Menu className="h-5 w-5" />
             </button>
 
-            {/* Model Selector */}
-            <div className="relative" ref={modelMenuRef}>
-              <button
-                type="button"
-                onClick={() => setModelMenuOpen((o) => !o)}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#151923] px-3 py-1.5 text-sm font-semibold text-[#11141c] dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>{selectedModel === 'OA_AI_V2' ? 'OA AI V2' : 'OA AI V1'}</span>
-                <ChevronDown className="h-3.5 w-3.5 text-slate-400 dark:text-[#9298a8]" />
-              </button>
+            <ModelSelector
+              selected={selectedPreset}
+              onSelect={handleSelectPreset}
+              allowV2={allowV2}
+              providerStatuses={providerStatuses}
+              onLockedSelect={() => setUpgradePrompt(true)}
+            />
 
-              {modelMenuOpen && (
-                <div className="absolute left-0 mt-2 w-72 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#151923] shadow-2xl p-1.5 z-30">
-                  {(
-                    [
-                      {
-                        id: 'OA_AI_V1' as const,
-                        title: 'OA AI V1',
-                        desc: 'Fast everyday assistant · Hindi, English, Hinglish, Minecraft & Discord.',
-                        locked: false,
-                      },
-                      {
-                        id: 'OA_AI_V2' as const,
-                        title: 'OA AI V2',
-                        desc: 'Advanced reasoning, full-stack coding & debugging.',
-                        locked: !activePlan.allowV2 && !isAdmin,
-                      },
-                    ]
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectModel(item.id)}
-                      className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
-                        selectedModel === item.id
-                          ? 'bg-[#5865f2]/15 text-[#424ec7] dark:text-[#b4bcff]'
-                          : 'hover:bg-slate-100 dark:hover:bg-white/[0.05]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-semibold">{item.title}</span>
-                        {item.locked && <Lock className="h-3.5 w-3.5 text-amber-500" />}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#9298a8]">
-                        {item.desc}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Chat Mode Toggle: Normal Chat vs Coding Assistant */}
+            {/* Chat Mode Toggle */}
             <div
               role="group"
               aria-label="Assistant mode"
-              className="hidden sm:inline-flex items-center rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-100 dark:bg-[#090b10] p-0.5 shrink-0"
+              className="hidden sm:inline-flex items-center rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-100 dark:bg-[#090b10] p-0.5 shrink-0"
             >
               <button
                 type="button"
                 onClick={() => setChatMode('chat')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   chatMode === 'chat'
                     ? 'bg-[#5865f2] text-white'
                     : 'text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white'
@@ -1420,7 +1671,7 @@ export function ChatPage() {
               <button
                 type="button"
                 onClick={() => setChatMode('coding')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   chatMode === 'coding'
                     ? 'bg-[#5865f2] text-white'
                     : 'text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white'
@@ -1449,7 +1700,7 @@ export function ChatPage() {
               <button
                 type="button"
                 onClick={handleExportConversation}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/[0.08] px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
                 title="Export conversation as Markdown"
                 aria-label="Export conversation"
               >
@@ -1470,12 +1721,23 @@ export function ChatPage() {
             <button
               type="button"
               onClick={() => void logout().then(() => navigate('/'))}
-              className="hidden md:inline-flex rounded-lg border border-slate-200 dark:border-white/[0.08] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+              className="hidden md:inline-flex rounded-xl border border-slate-200 dark:border-white/[0.08] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
             >
               Logout
             </button>
           </div>
         </header>
+
+        {/* Connection Dropped Warning */}
+        {!isOnline && (
+          <div
+            role="status"
+            className="shrink-0 flex items-center justify-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-300"
+          >
+            <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            <span>You are currently offline. Saved chats remain visible and your unsent draft is preserved.</span>
+          </div>
+        )}
 
         {/* Messages Viewport */}
         <div
@@ -1485,231 +1747,145 @@ export function ChatPage() {
         >
           <div className="mx-auto max-w-3xl space-y-6">
             {messages.length === 0 && !isStreaming ? (
-              <div className="py-12 sm:py-20 text-center">
+              <div className="py-6 sm:py-12 text-center">
                 <div className="flex justify-center">
-                  <OALogo size={46} showWordmark={false} />
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#131722] shadow-lg shadow-black/10">
+                    <OALogo size={32} showWordmark={false} />
+                  </div>
                 </div>
-                <h1 className="mt-6 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#11141c] dark:text-white">
-                  Welcome to OA AI
+                <h1 className="mt-5 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#11141c] dark:text-white">
+                  What are we building today?
                 </h1>
-                <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-[#9298a8]">
-                  Ask in Hindi, English, or Hinglish · {chatMode === 'coding' ? 'Coding Assistant Mode active' : 'Normal Chat Mode active'}
+                <p className="mx-auto mt-2.5 max-w-lg text-sm sm:text-[15px] text-slate-600 dark:text-[#9298a8]">
+                  Ask OA AI in Hindi, English, or Hinglish — long code tasks save automatically as they stream.
                 </p>
 
-                {/* Mobile Mode Toggle */}
-                <div className="mt-5 inline-flex sm:hidden items-center rounded-lg border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#11141c] p-0.5">
+                {/* Mobile Mode Switch */}
+                <div className="mt-4 inline-flex sm:hidden items-center rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#131722] p-0.5">
                   <button
                     type="button"
                     onClick={() => setChatMode('chat')}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
                       chatMode === 'chat' ? 'bg-[#5865f2] text-white' : 'text-[#9298a8]'
                     }`}
                   >
-                    Normal Chat
+                    Chat
                   </button>
                   <button
                     type="button"
                     onClick={() => setChatMode('coding')}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
                       chatMode === 'coding' ? 'bg-[#5865f2] text-white' : 'text-[#9298a8]'
                     }`}
                   >
-                    Coding Mode
+                    Coding
                   </button>
                 </div>
 
-                <div className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-left">
-                  {STARTER_PROMPTS.map((starter) => (
-                    <button
-                      key={starter.title}
-                      type="button"
-                      onClick={() => {
-                        setSelectedToolId(starter.toolId);
-                        void sendMessage({
-                          overrideText: starter.prompt,
-                          overrideHistory: [],
-                          overrideModel: starter.model,
-                        });
-                      }}
-                      className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#151923] p-4 hover:border-[#5865f2]/60 transition-colors cursor-pointer text-left"
-                    >
-                      <h3 className="font-display text-sm font-semibold text-[#11141c] dark:text-white">
-                        {starter.title}
-                      </h3>
-                      <p className="mt-1 text-xs text-slate-500 dark:text-[#9298a8] leading-relaxed">
-                        {starter.subtitle}
-                      </p>
-                    </button>
-                  ))}
+                {/* 4 Category Shortcuts */}
+                <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
+                  {WELCOME_CATEGORIES.map((cat) => {
+                    const Icon = cat.icon;
+                    const active = welcomeCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setWelcomeCategory(cat.id)}
+                        className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[#6366f1]/60 bg-[#6366f1]/12 text-[#424ec7] dark:text-white'
+                            : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#131722] text-slate-600 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:border-slate-300 dark:hover:border-white/[0.16]'
+                        }`}
+                      >
+                        <Icon className={`h-4 w-4 ${active ? cat.accent : ''}`} />
+                        <span>{cat.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Dynamic Prompt Cards */}
+                <div className="mt-5 grid sm:grid-cols-2 gap-3 text-left">
+                  {activeWelcomeCat.prompts.map((starter) => {
+                    const preset =
+                      MODEL_PRESETS.find((m) => m.id === starter.presetId) ?? selectedPreset;
+                    const isLocked = preset.tier === 'OA_AI_V2' && !allowV2;
+                    return (
+                      <button
+                        key={starter.title}
+                        type="button"
+                        onClick={() => {
+                          const usePreset = isLocked ? MODEL_PRESETS[0] : preset;
+                          if (!isLocked) setSelectedPreset(usePreset);
+                          if (starter.chatMode) setChatMode(starter.chatMode);
+                          void sendMessage({
+                            overrideText: starter.prompt,
+                            overrideHistory: [],
+                            overridePreset: usePreset,
+                            overrideChatMode: starter.chatMode,
+                          });
+                        }}
+                        className="group rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#131722] p-4 hover:border-[#6366f1]/55 hover:bg-slate-50/70 dark:hover:bg-[#171c29] transition-colors cursor-pointer text-left"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-display text-sm font-semibold text-[#11141c] dark:text-white">
+                            {starter.title}
+                          </h3>
+                          <span
+                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border ${preset.accentBgClass} ${preset.accentBorderClass} ${preset.accentTextClass}`}
+                          >
+                            <ModelPresetIcon icon={preset.icon} className="h-3.5 w-3.5" />
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-[#9298a8] leading-relaxed">
+                          {starter.subtitle}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ) : (
-              messages.map((msg, idx) => {
-                const isUser = msg.role === 'user';
-                const previewDoc = !isUser ? buildPreviewDocument(msg.content) : null;
-                const tsMs = timestampToMs(msg.createdAt);
-                const formattedTime = tsMs
-                  ? new Date(tsMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                  : '';
-
-                return (
-                  <div
-                    key={msg.id}
-                    className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
-                  >
-                    {!isUser && (
-                      <div className="pt-1 shrink-0">
-                        <OALogo size={28} showWordmark={false} />
-                      </div>
-                    )}
-
-                    <div
-                      className={`max-w-[90%] sm:max-w-[84%] space-y-1.5 min-w-0 ${
-                        isUser ? 'items-end flex flex-col' : 'flex-1'
-                      }`}
+              <>
+                {hasMoreMessages && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      disabled={loadingOlder}
+                      onClick={() => void handleLoadOlderMessages()}
+                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#131722] px-4 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#6366f1]/60 disabled:opacity-50 cursor-pointer"
                     >
-                      <div
-                        className={
-                          isUser
-                            ? 'rounded-2xl rounded-tr-sm bg-[#5865f2] text-white px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words max-w-full overflow-hidden'
-                            : 'rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#151923] px-5 py-4 max-w-full overflow-hidden'
-                        }
-                      >
-                        {editingMsgId === msg.id ? (
-                          <div className="space-y-2 min-w-[240px]">
-                            <textarea
-                              value={editingMsgText}
-                              onChange={(e) => setEditingMsgText(e.target.value)}
-                              rows={3}
-                              className="w-full rounded-lg bg-black/20 border border-white/25 px-3 py-2 text-sm text-white focus:outline-none"
-                            />
-                            <div className="flex justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setEditingMsgId(null)}
-                                className="px-2.5 py-1 text-xs rounded-md bg-white/15 hover:bg-white/25 cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleSaveEditedMessage(msg)}
-                                className="px-2.5 py-1 text-xs font-semibold rounded-md bg-white text-[#424ec7] cursor-pointer"
-                              >
-                                Save &amp; Resend
-                              </button>
-                            </div>
-                          </div>
-                        ) : isUser ? (
-                          msg.content
-                        ) : (
-                          <MarkdownMessage
-                            content={msg.content}
-                            onPreviewHtml={(html) => setPreviewHtml(html)}
-                          />
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3 px-1 text-[11px] text-slate-500 dark:text-[#9298a8]">
-                        <span className="font-mono tabular-nums">
-                          {msg.model === 'OA_AI_V2' ? 'OA AI V2' : 'OA AI V1'}
-                          {formattedTime ? ` · ${formattedTime}` : ''}
-                          {!isUser && typeof msg.latencyMs === 'number' && msg.latencyMs > 0
-                            ? ` · ${(msg.latencyMs / 1000).toFixed(1)}s`
-                            : ''}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyMessage(msg.id, msg.content)}
-                          className="inline-flex items-center gap-1 hover:text-[#11141c] dark:hover:text-white cursor-pointer"
-                        >
-                          {copiedId === msg.id ? (
-                            <Check className="h-3 w-3 text-emerald-500" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
-                          )}
-                          <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void speakMessage(msg.id, msg.content, voiceLang)}
-                          aria-label={
-                            speakingId === msg.id
-                              ? 'Stop reading message'
-                              : speakingLoadingId === msg.id
-                                ? 'Loading voice playback'
-                                : 'Listen to message'
-                          }
-                          className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                            speakingId === msg.id
-                              ? 'text-[#5865f2] dark:text-[#7986ff] font-semibold'
-                              : 'hover:text-[#11141c] dark:hover:text-white'
-                          }`}
-                        >
-                          {speakingLoadingId === msg.id ? (
-                            <Loader2 className="h-3 w-3 animate-spin text-[#5865f2]" />
-                          ) : speakingId === msg.id ? (
-                            <Square className="h-2.5 w-2.5 fill-current" />
-                          ) : (
-                            <Volume2 className="h-3 w-3" />
-                          )}
-                          <span>
-                            {speakingLoadingId === msg.id
-                              ? 'Loading...'
-                              : speakingId === msg.id
-                                ? 'Stop'
-                                : 'Listen'}
-                          </span>
-                        </button>
-                        {isUser && !isStreaming && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingMsgId(msg.id);
-                              setEditingMsgText(msg.content);
-                            }}
-                            className="inline-flex items-center gap-1 hover:text-[#11141c] dark:hover:text-white cursor-pointer"
-                          >
-                            <Edit3 className="h-3 w-3" />
-                            <span>Edit</span>
-                          </button>
-                        )}
-                        {!isUser && previewDoc && (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewHtml(previewDoc)}
-                            className="inline-flex items-center gap-1 font-medium text-[#5865f2] dark:text-[#7986ff] hover:underline cursor-pointer"
-                          >
-                            <Eye className="h-3 w-3" />
-                            <span>Preview Website</span>
-                          </button>
-                        )}
-                        {!isUser && idx === messages.length - 1 && !isStreaming && (
-                          <button
-                            type="button"
-                            onClick={() => void handleRegenerate()}
-                            className="inline-flex items-center gap-1 hover:text-[#11141c] dark:hover:text-white cursor-pointer"
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                            <span>Regenerate</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {isUser && (
-                      <div className="pt-1 shrink-0">
-                        <UserAvatar
-                          src={profile.avatarUrl}
-                          initials={profile.initials}
-                          alt={profile.displayName}
-                          size="sm"
-                        />
-                      </div>
-                    )}
+                      {loadingOlder && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>{loadingOlder ? 'Loading...' : 'Load earlier messages'}</span>
+                    </button>
                   </div>
-                );
-              })
+                )}
+
+                {messages.map((msg, idx) => (
+                  <ChatMessageRow
+                    key={msg.id}
+                    msg={msg}
+                    isLast={idx === messages.length - 1}
+                    isStreaming={isStreaming}
+                    profile={profile}
+                    copiedId={copiedId}
+                    speakingId={speakingId}
+                    speakingLoadingId={speakingLoadingId}
+                    isEditing={editingMsgId === msg.id}
+                    editingText={editingMsgId === msg.id ? editingMsgText : ''}
+                    onChangeEditingText={setEditingMsgText}
+                    onCancelEdit={handleCancelEdit}
+                    onSaveEdit={(m) => void handleSaveEditedMessage(m)}
+                    onStartEdit={handleStartEdit}
+                    onCopy={(id, text) => void handleCopyMessage(id, text)}
+                    onSpeak={handleSpeakRow}
+                    onPreviewHtml={handlePreviewHtml}
+                    onRegenerate={() => void handleRegenerate()}
+                    onResumePartial={handleResumePartial}
+                  />
+                ))}
+              </>
             )}
 
             {isStreaming && (
@@ -1718,26 +1894,26 @@ export function ChatPage() {
                   <OALogo size={28} showWordmark={false} />
                 </div>
                 <div className="flex-1 min-w-0 space-y-1.5">
-                  <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#151923] px-5 py-4 overflow-hidden">
+                  <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#131722] px-5 py-4 overflow-hidden">
                     {streamingContent ? (
                       <MarkdownMessage
                         content={streamingContent}
-                        onPreviewHtml={(html) => setPreviewHtml(html)}
+                        onPreviewHtml={handlePreviewHtml}
                         isStreaming
                       />
                     ) : (
                       <div className="flex items-center gap-2.5 text-sm text-slate-500 dark:text-[#9298a8]">
-                        <span className="h-4 w-4 rounded-full border-2 border-[#5865f2] border-t-transparent animate-spin shrink-0" />
+                        <span className="h-4 w-4 rounded-full border-2 border-[#6366f1] border-t-transparent animate-spin shrink-0" />
                         <span>
-                          Generating with {selectedModel === 'OA_AI_V2' ? 'OA AI V2' : 'OA AI V1'}
-                          {chatMode === 'coding' ? ' (Coding Mode)' : ''}...
+                          Thinking with {streamPresetRef.current.name}
+                          {chatMode === 'coding' ? ' · Coding Mode' : ''}...
                         </span>
                       </div>
                     )}
                   </div>
                   <div className="flex items-center justify-between px-1 text-[11px] font-mono tabular-nums text-[#9298a8]">
                     <span>
-                      Streaming · {(streamElapsedMs / 1000).toFixed(1)}s
+                      {streamPresetRef.current.name} · {(streamElapsedMs / 1000).toFixed(1)}s
                       {streamingContent ? ` · ${streamingContent.length.toLocaleString()} chars` : ''}
                     </span>
                     <button
@@ -1792,7 +1968,7 @@ export function ChatPage() {
               type="button"
               onClick={() => scrollToBottom('smooth')}
               aria-label="Jump to latest message"
-              className="sticky bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-white/[0.14] bg-white dark:bg-[#151923] px-3.5 py-1.5 text-xs font-medium text-[#11141c] dark:text-white shadow-lg hover:border-[#5865f2] cursor-pointer"
+              className="sticky bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-white/[0.14] bg-white dark:bg-[#141822] px-3.5 py-1.5 text-xs font-medium text-[#11141c] dark:text-white shadow-lg hover:border-[#6366f1] cursor-pointer"
             >
               <ArrowDown className="h-3.5 w-3.5" />
               <span>Latest</span>
@@ -1800,205 +1976,27 @@ export function ChatPage() {
           )}
         </div>
 
-        {/* Bottom Composer */}
-        <div className="shrink-0 border-t border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#11141c] px-4 py-3">
-          <form onSubmit={handleFormSubmit} className="mx-auto max-w-3xl space-y-2">
-            {attachment && (
-              <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#151923] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200">
-                <Paperclip className="h-3.5 w-3.5 text-[#5865f2] dark:text-[#7986ff]" />
-                <span className="truncate max-w-[200px]">{attachment.name}</span>
-                <button
-                  type="button"
-                  onClick={() => setAttachment(null)}
-                  className="p-0.5 hover:text-red-500 cursor-pointer"
-                  aria-label="Remove attachment"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-
-            {(voiceState?.isListening || voiceState?.isTranscribing) && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#151923] px-3 py-2 text-xs"
-              >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  {voiceState.isTranscribing ? (
-                    <Loader2 className="h-3.5 w-3.5 text-[#5865f2] animate-spin shrink-0" />
-                  ) : (
-                    <span className="relative flex h-2.5 w-2.5 shrink-0">
-                      <span className="absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75 animate-ping" />
-                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
-                    </span>
-                  )}
-                  <Mic className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                  <span className="text-slate-700 dark:text-slate-200 truncate">
-                    {voiceState.isTranscribing
-                      ? 'Transcribing audio...'
-                      : voiceState.interimText
-                        ? voiceState.interimText
-                        : voiceState.mode === 'server'
-                          ? `Recording (${voiceState.lang === 'hi-IN' ? 'Hindi' : 'English'}) — tap Send when done`
-                          : `Listening (${voiceState.lang === 'hi-IN' ? 'Hindi' : 'English'})...`}
-                  </span>
-                </div>
-                {!voiceState.isTranscribing && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#9298a8]">
-                      {`${Math.floor(voiceState.elapsedSec / 60)}:${String(voiceState.elapsedSec % 60).padStart(2, '0')}`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setAutoSendVoice((prev) => !prev)}
-                      title="Automatically send message when microphone stops"
-                      className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition-colors cursor-pointer ${
-                        autoSendVoice
-                          ? 'bg-[#5865f2]/15 text-[#5865f2] dark:text-[#b4bcff] border border-[#5865f2]/35'
-                          : 'border border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white'
-                      }`}
-                    >
-                      {autoSendVoice ? 'Auto-Send: ON' : 'Auto-Send'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => voiceControlsRef.current?.stopAndSend()}
-                      className="inline-flex items-center gap-1 rounded-lg oa-gradient-bg px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                    >
-                      <Send className="h-3 w-3" />
-                      <span>Send</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="flex items-end gap-2 rounded-2xl border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-[#090b10] px-3 py-2 focus-within:ring-2 focus-within:ring-[#5865f2]/60 focus-within:border-[#5865f2]">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".txt,.md,.js,.ts,.tsx,.jsx,.html,.css,.json,.py,.java,.cpp,.sql,.php,.yml,.yaml,.sh"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title="Attach text or code file"
-                aria-label="Attach text or code file"
-                className="p-2 rounded-xl text-slate-500 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
-              >
-                <Paperclip className="h-4 w-4" />
-              </button>
-
-              <textarea
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    if (!isStreaming) void sendMessage();
-                  }
-                }}
-                rows={1}
-                placeholder={
-                  voiceState?.isListening
-                    ? 'Listening... speak your prompt'
-                    : voiceState?.isTranscribing
-                      ? 'Transcribing voice...'
-                      : chatMode === 'coding'
-                        ? 'Describe code, bug, or website to build...'
-                        : 'Ask OA AI anything in Hindi, English, or Hinglish...'
-                }
-                className="flex-1 resize-none bg-transparent py-2 text-sm text-[#11141c] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#9298a8]/70 focus:outline-none max-h-36"
-              />
-
-              <button
-                type="button"
-                onClick={() => setVoiceLang((prev) => (prev === 'en-IN' ? 'hi-IN' : 'en-IN'))}
-                disabled={
-                  isStreaming ||
-                  Boolean(voiceState?.isListening) ||
-                  Boolean(voiceState?.isTranscribing)
-                }
-                title={
-                  voiceLang === 'hi-IN'
-                    ? 'Voice language: Hindi (click to switch to English)'
-                    : 'Voice language: English (click to switch to Hindi)'
-                }
-                aria-label={`Switch voice language (currently ${voiceLang === 'hi-IN' ? 'Hindi' : 'English'})`}
-                className="px-1.5 py-1.5 mb-0.5 rounded-lg text-[10px] font-semibold tracking-wide text-slate-500 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/[0.06] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
-              >
-                {voiceLang === 'hi-IN' ? 'HI' : 'EN'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoSpeakReplies((prev) => {
-                    if (prev) stopSpeaking();
-                    return !prev;
-                  });
-                }}
-                aria-pressed={autoSpeakReplies}
-                title={
-                  autoSpeakReplies
-                    ? 'Auto-read AI replies aloud: ON (click to turn off)'
-                    : 'Auto-read AI replies aloud: OFF (click to turn on)'
-                }
-                aria-label={
-                  autoSpeakReplies ? 'Turn off auto-read replies' : 'Turn on auto-read replies'
-                }
-                className={`p-2 rounded-xl shrink-0 transition-colors cursor-pointer ${
-                  autoSpeakReplies
-                    ? 'bg-[#5865f2]/15 text-[#5865f2] dark:text-[#7986ff]'
-                    : 'text-slate-500 dark:text-[#9298a8] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
-                }`}
-              >
-                {autoSpeakReplies ? (
-                  <Volume2 className="h-4 w-4" />
-                ) : (
-                  <VolumeX className="h-4 w-4" />
-                )}
-              </button>
-
-              <VoiceInputButton
-                disabled={isStreaming}
-                lang={voiceLang}
-                autoSend={autoSendVoice}
-                controlsRef={voiceControlsRef}
-                onAppendText={handleVoiceText}
-                onDirectSend={handleDirectVoiceSend}
-                onError={handleVoiceError}
-                onStateChange={handleVoiceStateChange}
-              />
-
-              {isStreaming ? (
-                <button
-                  type="button"
-                  onClick={handleStop}
-                  aria-label="Stop generation"
-                  className="inline-flex items-center justify-center rounded-xl bg-red-600 hover:bg-red-700 p-2.5 text-white shrink-0 transition-colors cursor-pointer"
-                >
-                  <Square className="h-4 w-4 fill-current" />
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={!input.trim() && !attachment}
-                  aria-label="Send message"
-                  className="inline-flex items-center justify-center rounded-xl oa-gradient-bg p-2.5 text-white disabled:opacity-40 shrink-0 transition-colors cursor-pointer"
-                >
-                  <Send className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-            <p className="text-center text-[11px] text-slate-500 dark:text-[#9298a8]/80">
-              OA AI can make mistakes and does not execute generated code. Review before production use · Built by ØG CODES
-            </p>
-          </form>
-        </div>
+        {/* Isolated Floating Composer */}
+        <ChatComposer
+          ref={composerRef}
+          conversationKey={activeConversationId ?? 'new'}
+          chatMode={chatMode}
+          isStreaming={isStreaming}
+          voiceLang={voiceLang}
+          autoSpeakReplies={autoSpeakReplies}
+          onToggleVoiceLang={() => setVoiceLang((prev) => (prev === 'en-IN' ? 'hi-IN' : 'en-IN'))}
+          onToggleAutoSpeak={() =>
+            setAutoSpeakReplies((prev) => {
+              if (prev) stopSpeaking();
+              return !prev;
+            })
+          }
+          onSend={handleComposerSend}
+          onDirectVoiceSend={handleDirectVoiceSend}
+          onStop={handleStop}
+          onError={handleComposerError}
+          onVoiceActiveChange={handleVoiceActiveChange}
+        />
       </div>
 
       {/* Sandboxed Live Website Preview Modal */}
@@ -2011,12 +2009,12 @@ export function ChatPage() {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#151923] p-6">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#141822] p-6">
             <h2 className="font-display text-xl font-bold text-[#11141c] dark:text-white">
-              Unlock OA AI V2
+              Unlock Pro Models
             </h2>
             <p className="mt-2 text-sm text-slate-600 dark:text-[#9298a8]">
-              OA AI V2 is included with the Premium Plan and provides advanced reasoning, complex debugging, and higher daily message limits.
+              OA Reasoning, Helios Pro, and Veritas Studio are included with the Premium Plan and give you deeper coding accuracy and higher daily limits.
             </p>
             <div className="mt-6 flex items-center gap-3">
               <button

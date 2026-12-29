@@ -118,6 +118,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [applyUser]);
 
+  const silentRefreshSession = useCallback(async () => {
+    try {
+      const data = await apiFetch<{ authenticated?: boolean; token?: string; user?: UserProfile }>(
+        '/api/auth/refresh',
+        { method: 'POST' },
+      );
+      if (data.token) {
+        setAuthToken(data.token);
+      }
+      if (data.user) {
+        applyUser(data.user);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setAuthToken(null);
+        applyUser(null);
+      }
+    }
+  }, [applyUser]);
+
   useEffect(() => {
     const boot = async () => {
       await Promise.all([refreshCatalog(), refreshProfile()]);
@@ -125,6 +145,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     void boot();
   }, [refreshCatalog, refreshProfile]);
+
+  // Keep active user sessions alive across long coding sessions and reconnects
+  useEffect(() => {
+    if (!profile) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void silentRefreshSession();
+      }
+    }, 1000 * 60 * 20); // Refresh every 20 minutes
+
+    const handleOnline = () => {
+      void silentRefreshSession();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void silentRefreshSession();
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [profile, silentRefreshSession]);
 
   const signInWithPassword = useCallback(
     async (identifier: string, password: string) => {

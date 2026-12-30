@@ -125,6 +125,62 @@ html[data-appearance="gray"] {
   animation: oa-backdrop-in 180ms ease-out forwards;
 }
 
+@keyframes oa-logo-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes oa-ring-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes oa-halo-pulse {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.85;
+  }
+}
+
+@keyframes oa-fade-up {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.oa-logo-float {
+  animation: oa-logo-float 4.2s ease-in-out infinite;
+}
+
+.oa-ring-spin {
+  animation: oa-ring-spin 6.5s linear infinite;
+}
+
+.oa-halo-pulse {
+  animation: oa-halo-pulse 3.6s ease-in-out infinite;
+}
+
+.oa-fade-up {
+  animation: oa-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .oa-glass {
   background: rgba(240, 246, 252, 0.9);
   backdrop-filter: blur(12px);

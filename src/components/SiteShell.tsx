@@ -161,8 +161,8 @@ export function SiteShell({ children }: { children: ReactNode }) {
           </div>
         </div>
         <div className="mx-auto max-w-6xl px-6 pb-8 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-[#9298a8]/80">
-          <span>© {new Date().getFullYear()} OA AI. All rights reserved.</span>
-          <span>Built by ØG CODES</span>
+          <span>© {new Date().getFullYear()} ØG CODES · OA AI</span>
+          <span>All rights reserved</span>
         </div>
       </footer>
     </div>

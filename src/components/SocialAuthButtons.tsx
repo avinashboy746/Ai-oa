@@ -263,33 +263,33 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-2.5">
-        <button
-          type="button"
-          onClick={() => void handleGoogleSignIn()}
-          disabled={isBusy}
-          className="w-full inline-flex items-center justify-center gap-2.5 rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#1b1f2b] px-4 py-2.5 text-sm font-semibold text-[#11141c] dark:text-white hover:bg-slate-50 dark:hover:bg-[#232838] disabled:opacity-60 transition-colors cursor-pointer"
-        >
-          {activeProvider === 'google' ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <GoogleIcon />
-          )}
-          <span>{activeProvider === 'google' ? 'Connecting Google...' : 'Continue with Google'}</span>
-        </button>
-
+      <div className="grid grid-cols-1 gap-3">
         <button
           type="button"
           onClick={() => void handleDiscordSignIn()}
           disabled={isBusy}
-          className="w-full inline-flex items-center justify-center gap-2.5 rounded-xl border border-[#5865F2]/40 bg-[#5865F2] hover:bg-[#4752C4] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 transition-colors cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl border border-[#6c7bff]/35 bg-[#5b6bfa] hover:bg-[#4e5de8] py-3.5 px-4 text-[15px] font-semibold text-white shadow-lg shadow-[#5b6bfa]/20 disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
         >
           {activeProvider === 'discord' ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="h-[18px] w-[18px] animate-spin" />
           ) : (
-            <DiscordIcon />
+            <DiscordIcon className="h-5 w-5 shrink-0" />
           )}
           <span>{activeProvider === 'discord' ? 'Connecting Discord...' : 'Continue with Discord'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleGoogleSignIn()}
+          disabled={isBusy}
+          className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-white/[0.02] hover:bg-slate-50 dark:hover:bg-white/[0.06] py-3.5 px-4 text-[15px] font-semibold text-[#0c1a2e] dark:text-white disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
+        >
+          {activeProvider === 'google' ? (
+            <Loader2 className="h-[18px] w-[18px] animate-spin" />
+          ) : (
+            <GoogleIcon />
+          )}
+          <span>{activeProvider === 'google' ? 'Connecting Google...' : 'Continue with Google'}</span>
         </button>
       </div>
 

@@ -600,7 +600,7 @@ export function SettingsPage() {
             {/* Minimal OA AI Footer */}
             <footer className="pt-4 pb-2 text-center space-y-1 text-[11px] text-[var(--oa-text-muted)]">
               <p>OA AI can make mistakes. Verify important info.</p>
-              <p className="opacity-75">OA AI · All rights reserved</p>
+              <p className="opacity-75">© {new Date().getFullYear()} ØG CODES · OA AI</p>
             </footer>
           </>
         )}

@@ -8,7 +8,7 @@ export type ModelPresetId =
   | 'atlas-code'
   | 'veritas-studio';
 
-export type ModelIconKey = 'orbit' | 'brain' | 'zap' | 'sparkles' | 'code' | 'compass';
+export type ModelIconKey = 'v1' | 'orbit' | 'brain' | 'zap' | 'sparkles' | 'code' | 'compass';
 
 export interface ModelPreset {
   id: ModelPresetId;
@@ -35,11 +35,12 @@ export const MODEL_PRESETS: ModelPreset[] = [
     name: 'OA Core',
     tagline: 'Balanced everyday intelligence',
     description: 'Fast, reliable answers in English, Hindi, and Hinglish.',
-    icon: 'orbit',
-    accentHex: '#6366f1',
-    accentTextClass: 'text-indigo-400',
-    accentBgClass: 'bg-indigo-500/12',
-    accentBorderClass: 'border-indigo-500/35',
+    badge: 'V1',
+    icon: 'v1',
+    accentHex: '#0ea5e9',
+    accentTextClass: 'text-sky-400',
+    accentBgClass: 'bg-sky-500/12',
+    accentBorderClass: 'border-sky-500/35',
     tier: 'OA_AI_V1',
     preferredProvider: 'gemini',
     fallbackProvider: 'oa_self_hosted',

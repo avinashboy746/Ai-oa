@@ -209,12 +209,12 @@ function ChatMessageRowBase({
             }
             className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
               speakingId === msg.id
-                ? 'text-[#5865f2] dark:text-[#7986ff] font-semibold'
-                : 'hover:text-[#11141c] dark:hover:text-white'
+                ? 'text-sky-600 dark:text-sky-400 font-semibold'
+                : 'hover:text-[#0c1a2e] dark:hover:text-white'
             }`}
           >
             {speakingLoadingId === msg.id ? (
-              <Loader2 className="h-3 w-3 animate-spin text-[#5865f2]" />
+              <Loader2 className="h-3 w-3 animate-spin text-sky-500" />
             ) : speakingId === msg.id ? (
               <Square className="h-2.5 w-2.5 fill-current" />
             ) : (
@@ -242,7 +242,7 @@ function ChatMessageRowBase({
             <button
               type="button"
               onClick={() => onPreviewHtml(previewDoc)}
-              className="inline-flex items-center gap-1 font-medium text-[#5865f2] dark:text-[#7986ff] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1 font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
             >
               <Eye className="h-3 w-3" />
               <span>Preview Website</span>

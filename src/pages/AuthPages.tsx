@@ -6,7 +6,7 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
 
 const CARD_BASE =
-  'w-full max-w-md rounded-3xl border border-[var(--oa-border)] bg-[var(--oa-card-bg)] p-8 sm:p-9 shadow-xl shadow-black/20';
+  'w-full max-w-md rounded-3xl border border-[var(--oa-border)] bg-[var(--oa-card-bg)] p-8 sm:p-9 shadow-xl shadow-sky-950/20';
 
 function OAuthCard({ title, subtitle }: { title: string; subtitle: string }) {
   const { navigate } = useRouter();
@@ -19,11 +19,15 @@ function OAuthCard({ title, subtitle }: { title: string; subtitle: string }) {
   }, [authReady, profile, navigate]);
 
   return (
-    <div className="min-h-[100dvh] flex items-center justify-center px-5 py-12 bg-[var(--oa-page-bg)] text-[#11141c] dark:text-white transition-colors">
+    <div className="min-h-[100dvh] flex items-center justify-center px-5 py-12 bg-[var(--oa-page-bg)] text-[#0c1a2e] dark:text-white transition-colors">
       <div className={CARD_BASE}>
         <div className="text-center">
-          <div className="flex justify-center">
-            <OALogo size={52} showWordmark={false} variant="gradient" />
+          <div className="relative flex justify-center">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-3 h-20 w-20 rounded-full bg-sky-500/20 blur-2xl"
+            />
+            <OALogo size={64} showWordmark={false} variant="gradient" className="relative" />
           </div>
           <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">
             {title}
@@ -38,7 +42,7 @@ function OAuthCard({ title, subtitle }: { title: string; subtitle: string }) {
         </div>
 
         <div className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-[var(--oa-text-muted)]">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#5865f2] dark:text-[#7986ff] shrink-0" />
+          <ShieldCheck className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
           <span>Verified Google &amp; Discord sign-in with secure sessions</span>
         </div>
 
@@ -50,7 +54,7 @@ function OAuthCard({ title, subtitle }: { title: string; subtitle: string }) {
               e.preventDefault();
               navigate('/terms');
             }}
-            className="underline hover:text-[#11141c] dark:hover:text-white"
+            className="underline hover:text-[#0c1a2e] dark:hover:text-white"
           >
             Terms
           </a>{' '}
@@ -61,7 +65,7 @@ function OAuthCard({ title, subtitle }: { title: string; subtitle: string }) {
               e.preventDefault();
               navigate('/privacy');
             }}
-            className="underline hover:text-[#11141c] dark:hover:text-white"
+            className="underline hover:text-[#0c1a2e] dark:hover:text-white"
           >
             Privacy Policy
           </a>

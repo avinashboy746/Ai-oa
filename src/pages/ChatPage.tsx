@@ -1172,8 +1172,8 @@ export function ChatPage() {
 
   if (!authReady) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f4f5f9] dark:bg-[var(--oa-chat-bg)]">
-        <div className="h-7 w-7 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin" />
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#f0f6fc] dark:bg-[var(--oa-chat-bg)]">
+        <div className="h-7 w-7 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
       </div>
     );
   }
@@ -1236,11 +1236,11 @@ export function ChatPage() {
         {/* Top Brand Row */}
         <div className="px-6 pt-3 pb-6 flex items-center justify-between">
           <a
-            href="/"
+            href="/chat"
             onClick={(e) => {
               e.preventDefault();
               setSidebarOpen(false);
-              navigate('/');
+              navigate('/chat');
             }}
             className="shrink-0"
           >
@@ -1286,7 +1286,7 @@ export function ChatPage() {
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search chats..."
-                className="w-full rounded-xl bg-slate-100 dark:bg-[#41434B]/80 border border-slate-200 dark:border-white/[0.08] pl-8 pr-8 py-2 text-sm text-[#11141c] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#A5A6AF] focus:outline-none focus:ring-2 focus:ring-indigo-400/40"
+                className="w-full rounded-xl bg-slate-100 dark:bg-[#132844]/80 border border-slate-200 dark:border-sky-400/[0.14] pl-8 pr-8 py-2 text-sm text-[#0c1a2e] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#8ea5c2] focus:outline-none focus:ring-2 focus:ring-sky-400/40"
               />
               {searchTerm && (
                 <button
@@ -1340,7 +1340,7 @@ export function ChatPage() {
                         if (e.key === 'Enter') void handleRenameConversation(conv.id);
                         if (e.key === 'Escape') setEditingChatId(null);
                       }}
-                      className="flex-1 min-w-0 rounded-lg border border-indigo-400 bg-white dark:bg-[var(--oa-chat-bg)] px-2 py-0.5 text-sm text-[#11141c] dark:text-white focus:outline-none"
+                      className="flex-1 min-w-0 rounded-lg border border-sky-400 bg-white dark:bg-[var(--oa-chat-bg)] px-2 py-0.5 text-sm text-[#0c1a2e] dark:text-white focus:outline-none"
                     />
                   ) : (
                     <button
@@ -1350,7 +1350,7 @@ export function ChatPage() {
                       title={conv.title}
                     >
                       {conv.pinned && (
-                        <Pin className="h-3.5 w-3.5 inline mr-1.5 text-indigo-400" />
+                        <Pin className="h-3.5 w-3.5 inline mr-1.5 text-sky-400" />
                       )}
                       {conv.title}
                     </button>
@@ -1432,24 +1432,30 @@ export function ChatPage() {
             <Menu className="h-5 w-5" />
           </button>
 
-          {/* Subtle Active Agent / Model Indicator (only when conversing or tool active) */}
-          {(messages.length > 0 || activeTool) && (
-            <div className="min-w-0 flex items-center gap-2">
-              <span className="truncate text-sm font-medium text-slate-700 dark:text-[#A5A6AF]">
-                {activeTool ? activeTool.name : selectedPreset.name}
-              </span>
-              {activeTool && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedToolId('')}
-                  aria-label="Clear active agent"
-                  className="text-[#A5A6AF] hover:text-white cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          )}
+          {/* Active Model Selector (always visible with V1 logo) */}
+          <div className="min-w-0 flex items-center gap-2">
+            <ModelSelector
+              selected={selectedPreset}
+              onSelect={handleSelectPreset}
+              allowV2={allowV2}
+              providerStatuses={providerStatuses}
+              compact
+              align="left"
+              onLockedSelect={() => setUpgradePrompt(true)}
+            />
+            {activeTool && (
+              <button
+                type="button"
+                onClick={() => setSelectedToolId('')}
+                aria-label="Clear active agent"
+                title={`Active agent: ${activeTool.name}`}
+                className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 border border-sky-400/30 px-2 py-1 text-[11px] font-medium text-sky-600 dark:text-sky-300 cursor-pointer shrink-0"
+              >
+                <span className="max-w-[80px] truncate">{activeTool.name}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
 
           {/* Top-Right Unified Rounded Glass Pill (New Chat + More Options) */}
           <div ref={moreMenuRef} className="relative">
@@ -1627,7 +1633,7 @@ export function ChatPage() {
                     type="button"
                     onClick={() => {
                       setMoreMenuOpen(false);
-                      void logout().then(() => navigate('/'));
+                      void logout().then(() => navigate('/login', true));
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-[#A5A6AF] hover:text-[#11141c] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
                   >
@@ -1662,7 +1668,7 @@ export function ChatPage() {
               <div className="relative flex items-center justify-center">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute h-28 w-28 rounded-full bg-gradient-to-tr from-indigo-500/25 via-sky-400/20 to-indigo-400/20 blur-2xl"
+                  className="pointer-events-none absolute h-28 w-28 rounded-full bg-gradient-to-tr from-sky-500/30 via-blue-400/20 to-cyan-400/20 blur-2xl"
                 />
                 <OALogo size={64} showWordmark={false} variant="gradient" className="relative" />
               </div>
@@ -1725,7 +1731,7 @@ export function ChatPage() {
                         />
                       ) : (
                         <div className="flex items-center gap-2.5 text-sm text-slate-500 dark:text-[#A5A6AF]">
-                          <span className="h-4 w-4 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin shrink-0" />
+                          <span className="h-4 w-4 rounded-full border-2 border-sky-400 border-t-transparent animate-spin shrink-0" />
                           <span>Thinking with {streamPresetRef.current.name}...</span>
                         </div>
                       )}

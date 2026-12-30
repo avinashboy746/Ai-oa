@@ -1,22 +1,49 @@
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { SiteShell } from './components/SiteShell.tsx';
-import { AuthProvider } from './contexts/AuthContext.tsx';
+import { AuthProvider, useAuth } from './contexts/AuthContext.tsx';
 import { RouterProvider, useRouter } from './contexts/RouterContext.tsx';
 import { ThemeProvider } from './contexts/ThemeContext.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
 import { ForgotPasswordPage, LoginPage, RegisterPage } from './pages/AuthPages.tsx';
 import { ChatPage } from './pages/ChatPage.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
-import { HomePage } from './pages/HomePage.tsx';
 import { NotFoundPage, PrivacyPolicyPage, TermsOfServicePage } from './pages/LegalPages.tsx';
 import { PricingPage, UpgradePage } from './pages/PricingPages.tsx';
 import { ProfilePage } from './pages/ProfilePage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { PluginsPage, ToolsPage } from './pages/ToolsAndPluginsPages.tsx';
 
+function RootEntry() {
+  const { authReady, profile } = useAuth();
+  if (!authReady) {
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[var(--oa-page-bg)]">
+        <div className="h-7 w-7 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+      </div>
+    );
+  }
+  return profile ? <ChatPage /> : <LoginPage />;
+}
+
 function AppRoutes() {
   const { path, isKnownRoute } = useRouter();
+
+  if (path === '/') {
+    return <RootEntry />;
+  }
+
+  if (path === '/login') {
+    return <LoginPage />;
+  }
+
+  if (path === '/register') {
+    return <RegisterPage />;
+  }
+
+  if (path === '/forgot-password') {
+    return <ForgotPasswordPage />;
+  }
 
   if (path === '/chat') {
     return <ChatPage />;
@@ -33,26 +60,8 @@ function AppRoutes() {
   let page = <NotFoundPage />;
   if (isKnownRoute) {
     switch (path) {
-      case '/':
-        page = <HomePage />;
-        break;
-      case '/login':
-        page = <LoginPage />;
-        break;
-      case '/register':
-        page = <RegisterPage />;
-        break;
-      case '/forgot-password':
-        page = <ForgotPasswordPage />;
-        break;
       case '/history':
         page = <HistoryPage />;
-        break;
-      case '/profile':
-        page = <ProfilePage />;
-        break;
-      case '/settings':
-        page = <SettingsPage />;
         break;
       case '/pricing':
         page = <PricingPage />;

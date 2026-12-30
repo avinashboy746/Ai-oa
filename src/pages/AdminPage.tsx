@@ -351,7 +351,7 @@ export function AdminPage() {
       <div className="mx-auto max-w-md px-6 py-16">
         <div className="rounded-3xl border border-[var(--oa-border)] bg-[var(--oa-card-bg)] p-7 space-y-6 shadow-xl shadow-black/20">
           <div className="text-center space-y-2">
-            <div className="mx-auto h-11 w-11 rounded-xl bg-[#5865f2]/15 text-[#5865f2] dark:text-[#7986ff] flex items-center justify-center">
+            <div className="mx-auto h-11 w-11 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center">
               <Lock className="h-5 w-5" />
             </div>
             <h1 className="font-display text-2xl font-bold text-[#11141c] dark:text-white">

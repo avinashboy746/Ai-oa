@@ -89,12 +89,12 @@ function CompareBarRow({
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="w-10 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">
+          <span className="w-10 text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
             V2
           </span>
           <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800/80">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-500"
+              className="h-full rounded-full bg-gradient-to-r from-sky-500 to-blue-600 transition-all duration-500"
               style={{ width: `${v2Pct}%` }}
             />
           </div>
@@ -397,8 +397,8 @@ export function ModelBenchmarkTab() {
                   {
                     stats: v2,
                     icon: Sparkles,
-                    badgeColor: 'text-indigo-600 dark:text-indigo-400 bg-indigo-500/10',
-                    barClass: 'bg-gradient-to-t from-indigo-500 to-purple-500',
+                    badgeColor: 'text-blue-600 dark:text-blue-400 bg-blue-500/10',
+                    barClass: 'bg-gradient-to-t from-blue-600 to-sky-400',
                     tagline: 'Deeper reasoning & engineering model',
                   },
                 ] as const
@@ -410,9 +410,19 @@ export function ModelBenchmarkTab() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <div
-                        className={`flex h-10 w-10 items-center justify-center rounded-xl shrink-0 ${badgeColor}`}
+                        className={`flex h-10 w-10 items-center justify-center rounded-xl shrink-0 overflow-hidden ${
+                          stats.modelId === 'OA_AI_V1' ? '' : badgeColor
+                        }`}
                       >
-                        <Icon className="h-5 w-5" />
+                        {stats.modelId === 'OA_AI_V1' ? (
+                          <img
+                            src="/assets/v1-model-logo.png"
+                            alt="OA AI V1"
+                            className="h-10 w-10 object-contain rounded-xl"
+                          />
+                        ) : (
+                          <Icon className="h-5 w-5" />
+                        )}
                       </div>
                       <div>
                         <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">

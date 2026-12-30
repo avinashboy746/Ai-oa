@@ -18,6 +18,8 @@ import {
 } from '../lib/models.ts';
 import type { ProviderStatus } from '../types/oa.ts';
 
+export const V1_MODEL_LOGO_SRC = '/assets/v1-model-logo.png';
+
 export function ModelPresetIcon({
   icon,
   className = 'h-4 w-4',
@@ -26,6 +28,15 @@ export function ModelPresetIcon({
   className?: string;
 }) {
   switch (icon) {
+    case 'v1':
+      return (
+        <img
+          src={V1_MODEL_LOGO_SRC}
+          alt="V1"
+          draggable={false}
+          className="h-full w-full object-contain rounded-[22%] select-none"
+        />
+      );
     case 'brain':
       return <Brain className={className} />;
     case 'zap':
@@ -120,9 +131,11 @@ export function ModelSelector({
         }`}
       >
         <span
-          className={`flex items-center justify-center rounded-lg border ${selected.accentBgClass} ${selected.accentBorderClass} ${selected.accentTextClass} ${
-            compact ? 'h-5 w-5' : 'h-6 w-6'
-          }`}
+          className={`flex items-center justify-center rounded-lg overflow-hidden ${
+            selected.icon === 'v1'
+              ? ''
+              : `border ${selected.accentBgClass} ${selected.accentBorderClass} ${selected.accentTextClass}`
+          } ${compact ? 'h-5 w-5' : 'h-6 w-6'}`}
         >
           <ModelPresetIcon icon={selected.icon} className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
         </span>
@@ -172,7 +185,11 @@ export function ModelSelector({
                   } ${locked ? 'opacity-75' : ''}`}
                 >
                   <span
-                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${preset.accentBgClass} ${preset.accentBorderClass} ${preset.accentTextClass}`}
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl overflow-hidden ${
+                      preset.icon === 'v1'
+                        ? ''
+                        : `border ${preset.accentBgClass} ${preset.accentBorderClass} ${preset.accentTextClass}`
+                    }`}
                   >
                     <ModelPresetIcon icon={preset.icon} className="h-4 w-4" />
                   </span>
@@ -183,7 +200,7 @@ export function ModelSelector({
                           {preset.name}
                         </span>
                         {preset.badge && (
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
                             {preset.badge}
                           </span>
                         )}
@@ -191,7 +208,7 @@ export function ModelSelector({
                       {locked ? (
                         <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                       ) : isSelected ? (
-                        <Check className="h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" />
+                        <Check className="h-4 w-4 shrink-0 text-sky-500 dark:text-sky-400" />
                       ) : null}
                     </div>
                     <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">

@@ -13,6 +13,7 @@ import {
   Shield,
   Sliders,
   Sparkles,
+  Star,
   Trash2,
   User,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import { AppearanceSheet } from '../components/AppearanceSheet.tsx';
 import { ModelBenchmarkTab } from '../components/ModelBenchmarkTab.tsx';
 import { OALogo } from '../components/OALogo.tsx';
 import { PWAInstallButton } from '../components/PWAInstallButton.tsx';
+import { ReviewsSection } from '../components/ReviewsSection.tsx';
 import { UserAvatar } from '../components/UserAvatar.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useRouter } from '../contexts/RouterContext.tsx';
@@ -48,8 +50,12 @@ export function SettingsPage() {
   const { appearance } = useTheme();
   const { profile, isAdmin, logout, deleteCurrentAccount } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'general' | 'benchmarks'>(
-    query.get('tab') === 'benchmarks' ? 'benchmarks' : 'general',
+  const [activeTab, setActiveTab] = useState<'general' | 'benchmarks' | 'reviews'>(
+    query.get('tab') === 'benchmarks'
+      ? 'benchmarks'
+      : query.get('tab') === 'reviews'
+        ? 'reviews'
+        : 'general',
   );
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [prefs, setPrefs] = useState<OAPreferences>(() => loadPreferences());
@@ -178,8 +184,8 @@ export function SettingsPage() {
               onClick={() => setActiveTab('general')}
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'general'
-                  ? 'bg-[#11141c] text-white dark:bg-white dark:text-[#0d0e12]'
-                  : 'text-[var(--oa-text-muted)] hover:text-[#11141c] dark:hover:text-white'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-[var(--oa-text-muted)] hover:text-[#0c1a2e] dark:hover:text-white'
               }`}
             >
               <Sliders className="h-3 w-3" />
@@ -192,13 +198,27 @@ export function SettingsPage() {
               onClick={() => setActiveTab('benchmarks')}
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'benchmarks'
-                  ? 'bg-[#11141c] text-white dark:bg-white dark:text-[#0d0e12]'
-                  : 'text-[var(--oa-text-muted)] hover:text-[#11141c] dark:hover:text-white'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-[var(--oa-text-muted)] hover:text-[#0c1a2e] dark:hover:text-white'
               }`}
             >
               <Gauge className="h-3 w-3" />
               <span className="hidden sm:inline">Benchmarks</span>
               <span className="sm:hidden">Speed</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'reviews'}
+              onClick={() => setActiveTab('reviews')}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'reviews'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-[var(--oa-text-muted)] hover:text-[#0c1a2e] dark:hover:text-white'
+              }`}
+            >
+              <Star className="h-3 w-3" />
+              <span>Reviews</span>
             </button>
           </div>
         </div>
@@ -207,6 +227,10 @@ export function SettingsPage() {
       <main className="mx-auto max-w-2xl px-4 py-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] space-y-6">
         {activeTab === 'benchmarks' ? (
           <ModelBenchmarkTab />
+        ) : activeTab === 'reviews' ? (
+          <div className="rounded-[24px] border border-[var(--oa-border)] bg-[var(--oa-card-bg)] overflow-hidden -mx-1">
+            <ReviewsSection />
+          </div>
         ) : (
           <>
             {/* Top Profile Summary Card */}
@@ -333,7 +357,7 @@ export function SettingsPage() {
                         onClick={() => updatePref('language', item.id)}
                         className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                           prefs.language === item.id
-                            ? 'border-[#5865f2] bg-[#5865f2]/15 text-[#5865f2] dark:text-[#b4bcff]'
+                            ? 'border-sky-500 bg-sky-500/15 text-sky-600 dark:text-sky-300'
                             : 'border-[var(--oa-border)] bg-transparent text-[var(--oa-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
                         }`}
                       >
@@ -361,7 +385,7 @@ export function SettingsPage() {
                           onClick={() => updatePref('defaultChatMode', item.id)}
                           className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                             prefs.defaultChatMode === item.id
-                              ? 'border-[#5865f2] bg-[#5865f2]/15 text-[#5865f2] dark:text-[#b4bcff]'
+                              ? 'border-sky-500 bg-sky-500/15 text-sky-600 dark:text-sky-300'
                               : 'border-[var(--oa-border)] bg-transparent text-[var(--oa-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
                           }`}
                         >
@@ -388,7 +412,7 @@ export function SettingsPage() {
                       type="checkbox"
                       checked={prefs.autoScroll}
                       onChange={(e) => updatePref('autoScroll', e.target.checked)}
-                      className="h-4 w-4 accent-[#5865f2] shrink-0 cursor-pointer"
+                      className="h-4 w-4 accent-sky-500 shrink-0 cursor-pointer"
                     />
                   </label>
 
@@ -403,7 +427,7 @@ export function SettingsPage() {
                       type="checkbox"
                       checked={prefs.autoReadReplies}
                       onChange={(e) => updatePref('autoReadReplies', e.target.checked)}
-                      className="h-4 w-4 accent-[#5865f2] shrink-0 cursor-pointer"
+                      className="h-4 w-4 accent-sky-500 shrink-0 cursor-pointer"
                     />
                   </label>
                 </div>

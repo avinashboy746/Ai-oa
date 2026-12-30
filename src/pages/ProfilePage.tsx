@@ -26,7 +26,7 @@ const CARD_CLS =
   'rounded-[20px] border border-[var(--oa-border)] bg-[var(--oa-card-bg)] overflow-hidden';
 
 const INPUT_CLS =
-  'w-full rounded-xl border border-[var(--oa-border)] bg-[var(--oa-input-bg)]/60 dark:bg-[var(--oa-page-bg)] px-3.5 py-2.5 text-sm text-[#11141c] dark:text-white placeholder:text-[var(--oa-text-muted)] focus:outline-none focus:ring-2 focus:ring-indigo-400/40';
+  'w-full rounded-xl border border-[var(--oa-border)] bg-[var(--oa-input-bg)]/60 dark:bg-[var(--oa-page-bg)] px-3.5 py-2.5 text-sm text-[#0c1a2e] dark:text-white placeholder:text-[var(--oa-text-muted)] focus:outline-none focus:ring-2 focus:ring-sky-400/40';
 
 export function ProfilePage() {
   const { navigate } = useRouter();

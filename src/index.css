@@ -7,48 +7,48 @@
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-oa-bg: #090b10;
-  --color-oa-surface: #11141c;
-  --color-oa-card: #151923;
-  --color-oa-accent: #5865f2;
-  --color-oa-accent-hover: #4f5be0;
-  --color-oa-accent-soft: #7986ff;
-  --color-oa-muted: #9298a8;
-  --color-oa-border: rgba(255, 255, 255, 0.08);
-  --color-oa-chat-bg: #25262b;
-  --color-oa-sidebar-bg: #303139;
-  --color-oa-input-bg: #41434b;
-  --color-oa-secondary: #a5a6af;
+  --color-oa-bg: #07111e;
+  --color-oa-surface: #0c192c;
+  --color-oa-card: #102138;
+  --color-oa-accent: #0284c7;
+  --color-oa-accent-hover: #0369a1;
+  --color-oa-accent-soft: #38bdf8;
+  --color-oa-muted: #8ea5c2;
+  --color-oa-border: rgba(56, 189, 248, 0.14);
+  --color-oa-chat-bg: #0a1626;
+  --color-oa-sidebar-bg: #0c1b30;
+  --color-oa-input-bg: #132844;
+  --color-oa-secondary: #93c5fd;
 }
 
 :root,
 html[data-appearance="light"] {
-  --oa-page-bg: #f4f5f9;
+  --oa-page-bg: #f0f6fc;
   --oa-card-bg: #ffffff;
   --oa-surface-bg: #ffffff;
-  --oa-input-bg: #eceef4;
+  --oa-input-bg: #e4effa;
   --oa-sheet-bg: #ffffff;
-  --oa-border: rgba(17, 20, 28, 0.08);
-  --oa-border-strong: rgba(17, 20, 28, 0.14);
-  --oa-text-muted: #64748b;
-  --oa-chat-bg: #f4f5f9;
+  --oa-border: rgba(2, 132, 199, 0.14);
+  --oa-border-strong: rgba(2, 132, 199, 0.24);
+  --oa-text-muted: #4b6584;
+  --oa-chat-bg: #f0f6fc;
   --oa-sidebar-bg: #ffffff;
   --oa-composer-bg: #ffffff;
 }
 
 html.dark,
 html[data-appearance="dark"] {
-  --oa-page-bg: #0d0e12;
-  --oa-card-bg: #16171c;
-  --oa-surface-bg: #16171c;
-  --oa-input-bg: #22242c;
-  --oa-sheet-bg: #1a1b22;
-  --oa-border: rgba(255, 255, 255, 0.075);
-  --oa-border-strong: rgba(255, 255, 255, 0.12);
-  --oa-text-muted: #8b8d98;
-  --oa-chat-bg: #0d0e12;
-  --oa-sidebar-bg: #14151a;
-  --oa-composer-bg: #1e2027;
+  --oa-page-bg: #07111e;
+  --oa-card-bg: #0d1d33;
+  --oa-surface-bg: #0d1d33;
+  --oa-input-bg: #132844;
+  --oa-sheet-bg: #0f223b;
+  --oa-border: rgba(56, 189, 248, 0.12);
+  --oa-border-strong: rgba(56, 189, 248, 0.22);
+  --oa-text-muted: #8ea5c2;
+  --oa-chat-bg: #07111e;
+  --oa-sidebar-bg: #0a182b;
+  --oa-composer-bg: #11243d;
 }
 
 html[data-appearance="gray"] {
@@ -92,7 +92,7 @@ html[data-appearance="gray"] {
   }
 
   ::selection {
-    background-color: rgba(88, 101, 242, 0.32);
+    background-color: rgba(14, 165, 233, 0.32);
     color: inherit;
   }
 }
@@ -126,13 +126,13 @@ html[data-appearance="gray"] {
 }
 
 .oa-glass {
-  background: rgba(244, 245, 249, 0.9);
+  background: rgba(240, 246, 252, 0.9);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
 
 .dark .oa-glass {
-  background: rgba(17, 20, 28, 0.92);
+  background: rgba(7, 17, 30, 0.92);
 }
 
 /* Frosted circular/pill glass buttons for the minimalist chat chrome */
@@ -164,31 +164,31 @@ html[data-appearance="gray"] {
   border-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Crisp flat accent text & buttons (no excessive gradients or glows) */
+/* Crisp flat blue accent text & buttons matching the blue logo */
 .oa-gradient-text {
-  color: #5865f2;
+  color: #0284c7;
 }
 
 .dark .oa-gradient-text {
-  color: #7986ff;
+  color: #38bdf8;
 }
 
 .oa-gradient-bg {
-  background-color: #5865f2;
+  background-color: #0284c7;
   color: #ffffff;
 }
 
 .oa-gradient-bg:hover:not(:disabled) {
-  background-color: #4f5be0;
+  background-color: #0369a1;
 }
 
 .dark .oa-gradient-bg {
-  background-color: #5865f2;
+  background-color: #0284c7;
   color: #ffffff;
 }
 
 .dark .oa-gradient-bg:hover:not(:disabled) {
-  background-color: #6572f5;
+  background-color: #0ea5e9;
 }
 
 .oa-blue-ring {
@@ -233,13 +233,13 @@ html[data-appearance="gray"] {
   padding: 0.12rem 0.38rem;
   border-radius: 5px;
   font-size: 0.85em;
-  background: rgba(88, 101, 242, 0.11);
-  color: #424ec7;
+  background: rgba(14, 165, 233, 0.12);
+  color: #0369a1;
 }
 
 .dark .prose-oa code:not(pre code) {
-  background: rgba(88, 101, 242, 0.18);
-  color: #b4bcff;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
 }
 
 .prose-oa p {
@@ -295,16 +295,16 @@ html[data-appearance="gray"] {
 }
 
 .prose-oa th {
-  background: rgba(88, 101, 242, 0.12);
+  background: rgba(14, 165, 233, 0.12);
   font-weight: 600;
 }
 
 .prose-oa blockquote {
   margin: 0.7rem 0;
   padding: 0.5rem 0.9rem;
-  border-left: 3px solid #5865f2;
+  border-left: 3px solid #0ea5e9;
   border-radius: 0 8px 8px 0;
-  background: rgba(88, 101, 242, 0.08);
+  background: rgba(14, 165, 233, 0.08);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -13,11 +13,12 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
-          'icon.svg',
+          'favicon-32x32.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'assets/v1-model-logo.png',
           'offline.html',
         ],
         manifest: {
@@ -26,8 +27,8 @@ export default defineConfig(() => {
           short_name: 'OA AI',
           description:
             'One AI. Unlimited Possibilities. AI assistant with OA AI V1 and OA AI V2, live website previews, and developer tools.',
-          theme_color: '#07090F',
-          background_color: '#07090F',
+          theme_color: '#07111e',
+          background_color: '#07111e',
           display: 'standalone',
           start_url: '/',
           scope: '/',

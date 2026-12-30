@@ -24,9 +24,9 @@ export function SiteShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f4f5f9] dark:bg-[#090b10] text-[#11141c] dark:text-white">
+    <div className="min-h-screen flex flex-col bg-[#f0f6fc] dark:bg-[#07111e] text-[#0c1a2e] dark:text-white">
       {settings.announcementActive && settings.announcementText && (
-        <div className="bg-[#5865f2] px-4 py-2 text-center text-xs font-semibold text-white">
+        <div className="bg-sky-600 px-4 py-2 text-center text-xs font-semibold text-white">
           {settings.announcementText}
         </div>
       )}
@@ -39,12 +39,12 @@ export function SiteShell({ children }: { children: ReactNode }) {
               e.preventDefault();
               handleNav('/');
             }}
-            className="whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5865f2] rounded-lg"
+            className="whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-lg"
           >
             <OALogo size={28} />
           </a>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-[#9298a8]">
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-[#8ea5c2]">
             {navLinks.map((link) => {
               const active = path === link.href;
               return (
@@ -55,8 +55,8 @@ export function SiteShell({ children }: { children: ReactNode }) {
                     e.preventDefault();
                     handleNav(link.href);
                   }}
-                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#11141c] dark:hover:text-white ${
-                    active ? 'text-[#5865f2] dark:text-[#7986ff] font-semibold' : ''
+                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#0c1a2e] dark:hover:text-white ${
+                    active ? 'text-sky-600 dark:text-sky-400 font-semibold' : ''
                   }`}
                 >
                   {link.label}
@@ -141,7 +141,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
 
       <main className="flex-1">{children}</main>
 
-      <footer className="border-t border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#090b10]">
+      <footer className="border-t border-sky-200/70 dark:border-sky-400/[0.12] bg-white dark:bg-[#07111e]">
         <div className="mx-auto max-w-6xl px-6 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
           <div className="space-y-1.5">
             <OALogo size={24} />

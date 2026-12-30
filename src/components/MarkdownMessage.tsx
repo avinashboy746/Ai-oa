@@ -62,13 +62,13 @@ function YouTubePreviewCard({ videoId }: { videoId: string }) {
               className="h-full w-full object-cover opacity-85 group-hover:opacity-100 transition-opacity"
             />
             <span className="absolute inset-0 flex items-center justify-center bg-black/35">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#5865f2] text-white">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-600 text-white">
                 <Play className="h-3.5 w-3.5 fill-current ml-0.5" />
               </span>
             </span>
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#7986ff]">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-400">
               <Youtube className="h-3.5 w-3.5" />
               <span>YouTube Preview</span>
             </div>
@@ -110,8 +110,8 @@ function CodeBlockHeader({
   };
 
   return (
-    <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-white/[0.08] bg-[#11141c] text-xs text-[#9298a8]">
-      <span className="font-mono uppercase tracking-wider text-[11px] text-[#7986ff]">
+    <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-sky-400/[0.12] bg-[#0c192c] text-xs text-[#8ea5c2]">
+      <span className="font-mono uppercase tracking-wider text-[11px] text-sky-400">
         {lang || 'code'}
       </span>
       <div className="flex items-center gap-2">
@@ -122,7 +122,7 @@ function CodeBlockHeader({
               const doc = buildPreviewDocument(fullMarkdown, code);
               if (doc) onPreviewHtml(doc);
             }}
-            className="inline-flex items-center gap-1 rounded-md bg-[#5865f2]/15 hover:bg-[#5865f2]/25 border border-[#5865f2]/40 px-2.5 py-1 text-[11px] font-medium text-[#b4bcff] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 px-2.5 py-1 text-[11px] font-medium text-sky-300 transition-colors cursor-pointer"
           >
             <Eye className="h-3 w-3" />
             <span>Preview Website</span>
@@ -173,7 +173,7 @@ function MarkdownMessageBase({
                 href={safe}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#5865f2] dark:text-[#7986ff] underline underline-offset-2 hover:opacity-80"
+                className="text-sky-600 dark:text-sky-400 underline underline-offset-2 hover:opacity-80"
               >
                 {children}
               </a>

@@ -721,8 +721,17 @@ app.post('/api/auth/firebase', authLimiter, async (req: Request, res: Response) 
     setSessionCookie(req, res, sessionToken);
     res.json({ user: result.user, token: sessionToken });
   } catch (err) {
-    console.error('[OA AI] Firebase token verification failed:', err);
-    res.status(401).json({ error: 'Google sign-in could not be verified. Please try again.' });
+    const rawMsg = err instanceof Error ? err.message : '';
+    console.error('[OA AI] Firebase token verification failed:', rawMsg || err);
+    let userMsg = 'Google sign-in could not be verified. Please try again.';
+    if (/audience mismatch|issuer mismatch/i.test(rawMsg)) {
+      userMsg = 'Google sign-in project mismatch detected on server. Remove any old FIREBASE_PROJECT_ID env var in Vercel and redeploy.';
+    } else if (/expired/i.test(rawMsg)) {
+      userMsg = 'Your Google sign-in token expired. Please tap Continue with Google again.';
+    } else if (/public certificate|fetch/i.test(rawMsg)) {
+      userMsg = 'Could not reach Google verification servers right now. Please try again.';
+    }
+    res.status(401).json({ error: userMsg });
   }
 });
 

@@ -3,9 +3,11 @@ import {
   GoogleAuthProvider,
   getAuth,
   getRedirectResult,
+  onAuthStateChanged,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  type Unsubscribe,
   type User,
 } from 'firebase/auth';
 import {
@@ -134,7 +136,30 @@ export async function signInWithGooglePopup(): Promise<{ idToken: string; user: 
   return { idToken, user: cred.user };
 }
 
+const REDIRECT_PENDING_KEY = 'oa_google_redirect_pending';
+
+export function isGoogleRedirectPending(): boolean {
+  try {
+    return window.sessionStorage.getItem(REDIRECT_PENDING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearGoogleRedirectPending(): void {
+  try {
+    window.sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
 export async function signInWithGoogleRedirect(): Promise<void> {
+  try {
+    window.sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
+  } catch {
+    // Ignore storage restrictions
+  }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   await signInWithRedirect(auth, provider);
@@ -149,30 +174,37 @@ export async function consumeGoogleRedirectResult(): Promise<RedirectAuthOutcome
   try {
     const cred = await getRedirectResult(auth);
     if (!cred?.user) return null;
+    clearGoogleRedirectPending();
     const idToken = await cred.user.getIdToken();
     void syncGoogleIdentityDoc(cred.user).catch(() => undefined);
     return { idToken, user: cred.user };
   } catch (err) {
+    clearGoogleRedirectPending();
     const code = (err as { code?: string })?.code;
     const message = err instanceof Error ? err.message : 'Google sign-in failed.';
     return { error: message, code };
   }
 }
 
-export async function getCurrentFirebaseIdToken(): Promise<string | null> {
+export function subscribeFirebaseAuthUser(callback: (user: User | null) => void): Unsubscribe {
+  return onAuthStateChanged(auth, callback);
+}
+
+export async function getCurrentFirebaseIdToken(forceRefresh = false): Promise<string | null> {
   try {
     if (typeof auth.authStateReady === 'function') {
       await auth.authStateReady();
     }
     const user = auth.currentUser;
     if (!user || !user.emailVerified) return null;
-    return await user.getIdToken();
+    return await user.getIdToken(forceRefresh);
   } catch {
     return null;
   }
 }
 
 export async function signOutFirebaseQuietly(): Promise<void> {
+  clearGoogleRedirectPending();
   try {
     await signOut(auth);
   } catch {

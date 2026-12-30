@@ -44,11 +44,6 @@ function resolveConfigCandidates(): string[] {
 }
 
 function loadFirebaseProjectId(): string | null {
-  const fromEnv = process.env['FIREBASE_PROJECT_ID']?.trim();
-  if (fromEnv && fromEnv !== 'remixed-project-id') {
-    return fromEnv;
-  }
-
   for (const configPath of resolveConfigCandidates()) {
     try {
       if (!fs.existsSync(configPath)) continue;
@@ -63,6 +58,11 @@ function loadFirebaseProjectId(): string | null {
     } catch {
       // Try next candidate
     }
+  }
+
+  const fromEnv = process.env['FIREBASE_PROJECT_ID']?.trim();
+  if (fromEnv && fromEnv !== 'remixed-project-id') {
+    return fromEnv;
   }
   return null;
 }

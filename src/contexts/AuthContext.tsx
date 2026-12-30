@@ -3,15 +3,19 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { ApiError, apiFetch, getAuthToken, setAuthToken } from '../lib/api.ts';
 import {
+  clearGoogleRedirectPending,
   consumeGoogleRedirectResult,
   getCurrentFirebaseIdToken,
+  isGoogleRedirectPending,
   signInWithGooglePopup,
   signOutFirebaseQuietly,
+  subscribeFirebaseAuthUser,
 } from '../lib/firebase.ts';
 import {
   DEFAULT_MODEL_CONFIGS,
@@ -69,6 +73,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { setTheme } = useTheme();
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const profileRef = useRef<UserProfile | null>(null);
+  const exchangingFirebaseRef = useRef(false);
+  const signingOutRef = useRef(false);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const clearAuthError = useCallback(() => setAuthError(null), []);
@@ -80,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const applyUser = useCallback(
     (user: UserProfile | null) => {
+      profileRef.current = user;
       setProfile(user);
       setIsAdmin(user?.role === 'admin');
       if (user?.theme === 'dark' || user?.theme === 'light') {
@@ -152,30 +160,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [applyUser]);
 
-  useEffect(() => {
-    const boot = async () => {
-      const redirectResult = await consumeGoogleRedirectResult();
-      if (redirectResult && 'idToken' in redirectResult) {
-        try {
-          const data = await apiFetch<{ token?: string; user: UserProfile }>(
-            '/api/auth/firebase',
-            {
-              method: 'POST',
-              body: JSON.stringify({ idToken: redirectResult.idToken }),
-            },
-          );
-          if (data.token) setAuthToken(data.token);
-          if (data.user) applyUser(data.user);
+  const exchangeFirebaseToken = useCallback(
+    async (idToken: string, surfaceErrors = false): Promise<UserProfile | null> => {
+      if (exchangingFirebaseRef.current || signingOutRef.current) return null;
+      exchangingFirebaseRef.current = true;
+      try {
+        const data = await apiFetch<{ token?: string; user: UserProfile }>(
+          '/api/auth/firebase',
+          {
+            method: 'POST',
+            body: JSON.stringify({ idToken }),
+          },
+        );
+        if (data.token) setAuthToken(data.token);
+        if (data.user) {
+          applyUser(data.user);
+          clearGoogleRedirectPending();
           setAuthError(null);
-          await refreshCatalog();
-          setAuthReady(true);
-          return;
-        } catch (err) {
+          return data.user;
+        }
+        return null;
+      } catch (err) {
+        if (surfaceErrors) {
           setAuthError(
             err instanceof Error
               ? err.message
               : 'Google sign-in could not be verified. Please try again.',
           );
+        }
+        return null;
+      } finally {
+        exchangingFirebaseRef.current = false;
+      }
+    },
+    [applyUser],
+  );
+
+  useEffect(() => {
+    let active = true;
+    const boot = async () => {
+      const hadPendingRedirect = isGoogleRedirectPending();
+      const redirectResult = await consumeGoogleRedirectResult();
+      if (!active) return;
+
+      if (redirectResult && 'idToken' in redirectResult) {
+        const signedIn = await exchangeFirebaseToken(redirectResult.idToken, true);
+        if (!active) return;
+        if (signedIn) {
+          await refreshCatalog();
+          setAuthReady(true);
+          return;
         }
       } else if (redirectResult && 'error' in redirectResult) {
         if (redirectResult.code === 'auth/unauthorized-domain') {
@@ -192,31 +226,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const [, existingUser] = await Promise.all([refreshCatalog(), refreshProfile()]);
-      // If server cookie is missing/expired after a cold restart, silently restore
-      // the OA AI session using the user's verified Firebase Auth session.
-      if (!existingUser) {
-        const firebaseToken = await getCurrentFirebaseIdToken();
-        if (firebaseToken) {
-          try {
-            const data = await apiFetch<{ token?: string; user: UserProfile }>(
-              '/api/auth/firebase',
-              {
-                method: 'POST',
-                body: JSON.stringify({ idToken: firebaseToken }),
-              },
-            );
-            if (data.token) setAuthToken(data.token);
-            if (data.user) applyUser(data.user);
-            setAuthError(null);
-          } catch {
-            // Leave signed out if server rejects the token
-          }
+      if (!active) return;
+
+      // If server cookie is missing/expired after a cold restart or mobile Gmail 2FA switch,
+      // silently restore the OA AI session using the user's verified Firebase Auth session.
+      let restoredUser = existingUser;
+      if (!restoredUser) {
+        const firebaseToken = await getCurrentFirebaseIdToken(true);
+        if (firebaseToken && active) {
+          restoredUser = await exchangeFirebaseToken(firebaseToken, hadPendingRedirect);
         }
       }
-      setAuthReady(true);
+
+      if (!restoredUser && hadPendingRedirect && active) {
+        clearGoogleRedirectPending();
+        setAuthError(
+          'Your browser blocked the Google redirect session (common on mobile Chrome). Please tap Continue with Google again with popups allowed, or sign in with Discord.',
+        );
+      }
+
+      if (active) setAuthReady(true);
     };
     void boot();
-  }, [applyUser, refreshCatalog, refreshProfile]);
+
+    // Also catch delayed Firebase Auth hydration (e.g. after returning from Gmail Yes/No 2FA prompt)
+    const unsubscribe = subscribeFirebaseAuthUser((fbUser) => {
+      if (!active || !fbUser || !fbUser.emailVerified) return;
+      if (profileRef.current || signingOutRef.current || exchangingFirebaseRef.current) return;
+      void fbUser
+        .getIdToken()
+        .then((idToken) => exchangeFirebaseToken(idToken, true))
+        .catch(() => undefined);
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [exchangeFirebaseToken, refreshCatalog, refreshProfile]);
 
   // Keep active user sessions alive across long coding sessions and reconnects
   useEffect(() => {
@@ -304,12 +351,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applyUser, refreshCatalog]);
 
   const logout = useCallback(async () => {
-    await Promise.all([
-      apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined),
-      signOutFirebaseQuietly(),
-    ]);
-    setAuthToken(null);
-    applyUser(null);
+    signingOutRef.current = true;
+    try {
+      await Promise.all([
+        apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined),
+        signOutFirebaseQuietly(),
+      ]);
+      setAuthToken(null);
+      applyUser(null);
+    } finally {
+      window.setTimeout(() => {
+        signingOutRef.current = false;
+      }, 500);
+    }
   }, [applyUser]);
 
   const updateUserProfileData = useCallback(

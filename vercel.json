@@ -20,6 +20,14 @@
       "destination": "/api/index"
     },
     {
+      "source": "/auth/google/callback",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/auth/google/callback/",
+      "destination": "/api/index"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

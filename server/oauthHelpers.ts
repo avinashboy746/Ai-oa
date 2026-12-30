@@ -34,6 +34,7 @@ function getStateSigningKey(): Buffer {
   const seed = [
     process.env['OA_SESSION_SECRET']?.trim() || '',
     process.env['DISCORD_CLIENT_SECRET']?.trim() || '',
+    process.env['GOOGLE_CLIENT_SECRET']?.trim() || '',
     process.env['OA_ENCRYPTION_KEY']?.trim() || '',
     process.env['GEMINI_API_KEY']?.trim() || '',
     process.env['VERCEL_PROJECT_ID']?.trim() || '',

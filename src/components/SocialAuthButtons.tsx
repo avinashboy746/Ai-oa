@@ -53,11 +53,19 @@ export function DiscordIcon({ className = 'h-[18px] w-[18px] shrink-0' }: { clas
 }
 
 export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthButtonsProps) {
-  const { signInWithGoogle, refreshProfile, refreshCatalog } = useAuth();
+  const { signInWithGoogle, refreshProfile, refreshCatalog, authError, clearAuthError } = useAuth();
   const [activeProvider, setActiveProvider] = useState<'google' | 'discord' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState<boolean | null>(null);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (authError) {
+      setError(authError);
+      clearAuthError();
+    }
+  }, [authError, clearAuthError]);
 
   const stopPolling = () => {
     if (pollTimerRef.current !== null) {
@@ -65,6 +73,20 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
       pollTimerRef.current = null;
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    void apiFetch<{ googleOAuth?: boolean }>('/api/auth/providers')
+      .then((res) => {
+        if (active) setGoogleOAuthEnabled(Boolean(res.googleOAuth));
+      })
+      .catch(() => {
+        if (active) setGoogleOAuthEnabled(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -102,12 +124,12 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
             } else {
               setActiveProvider(null);
               setError(
-                'Discord sign-in completed, but your browser session could not be verified. Please refresh and try again.',
+                'Sign-in completed, but your browser session could not be verified. Please refresh and try again.',
               );
             }
           } catch {
             setActiveProvider(null);
-            setError('Could not load your account after Discord sign-in. Please try again.');
+            setError('Could not load your account after sign-in. Please try again.');
           }
         })();
       } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
@@ -117,7 +139,7 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
         setError(
           typeof event.data.error === 'string' && event.data.error
             ? event.data.error
-            : 'Discord sign-in failed. Please try again.',
+            : 'Sign-in failed. Please try again.',
         );
       }
     };
@@ -128,11 +150,70 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
     };
   }, [onSuccess, refreshCatalog, refreshProfile]);
 
+  const startDirectOAuth = async (provider: 'google' | 'discord') => {
+    const usePopup = isRunningInIframe();
+    const flow = usePopup ? 'popup' : 'redirect';
+    const endpoint =
+      provider === 'google'
+        ? `/api/auth/google/url?flow=${flow}`
+        : `/api/auth/discord/url?flow=${flow}`;
+    const label = provider === 'google' ? 'Google' : 'Discord';
+    const data = await apiFetch<{ url: string }>(endpoint);
+    if (!data.url) throw new Error(`Unable to start ${label} sign-in.`);
+
+    if (!usePopup) {
+      window.location.assign(data.url);
+      return;
+    }
+
+    const popup = window.open(data.url, `oa_${provider}_oauth`, 'width=560,height=720');
+    if (!popup) {
+      setActiveProvider(null);
+      setError(`Please allow popups for this site to sign in with ${label}.`);
+      return;
+    }
+
+    popupRef.current = popup;
+    stopPolling();
+    pollTimerRef.current = window.setInterval(() => {
+      if (!popup.closed) return;
+      stopPolling();
+      popupRef.current = null;
+      void (async () => {
+        try {
+          const [user] = await Promise.all([refreshProfile(), refreshCatalog()]);
+          setActiveProvider(null);
+          if (user) {
+            onSuccess();
+          }
+        } catch {
+          setActiveProvider(null);
+        }
+      })();
+    }, 500);
+  };
+
   const handleGoogleSignIn = async () => {
     if (activeProvider || disabled) return;
     setError(null);
     setActiveProvider('google');
     try {
+      let useDirectOAuth = googleOAuthEnabled;
+      if (useDirectOAuth === null) {
+        try {
+          const providers = await apiFetch<{ googleOAuth?: boolean }>('/api/auth/providers');
+          useDirectOAuth = Boolean(providers.googleOAuth);
+          setGoogleOAuthEnabled(useDirectOAuth);
+        } catch {
+          useDirectOAuth = false;
+        }
+      }
+
+      if (useDirectOAuth) {
+        await startDirectOAuth('google');
+        return;
+      }
+
       const user = await signInWithGoogle();
       if (user) onSuccess();
     } catch (err) {
@@ -152,7 +233,7 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
       } else if (code === 'auth/unauthorized-domain') {
         const host = window.location.hostname;
         setError(
-          `Google sign-in is blocked for "${host}". Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`,
+          `Google sign-in is blocked for "${host}". Either add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in Vercel, or add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`,
         );
       } else {
         setError(
@@ -169,41 +250,7 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
     setError(null);
     setActiveProvider('discord');
     try {
-      const usePopup = isRunningInIframe();
-      const flow = usePopup ? 'popup' : 'redirect';
-      const data = await apiFetch<{ url: string }>(`/api/auth/discord/url?flow=${flow}`);
-      if (!data.url) throw new Error('Unable to start Discord sign-in.');
-
-      if (!usePopup) {
-        window.location.assign(data.url);
-        return;
-      }
-
-      const popup = window.open(data.url, 'oa_discord_oauth', 'width=560,height=720');
-      if (!popup) {
-        setActiveProvider(null);
-        setError('Please allow popups for this site to sign in with Discord.');
-        return;
-      }
-
-      popupRef.current = popup;
-      stopPolling();
-      pollTimerRef.current = window.setInterval(() => {
-        if (!popup.closed) return;
-        stopPolling();
-        popupRef.current = null;
-        void (async () => {
-          try {
-            const [user] = await Promise.all([refreshProfile(), refreshCatalog()]);
-            setActiveProvider(null);
-            if (user) {
-              onSuccess();
-            }
-          } catch {
-            setActiveProvider(null);
-          }
-        })();
-      }, 500);
+      await startDirectOAuth('discord');
     } catch (err) {
       setActiveProvider(null);
       setError(

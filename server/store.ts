@@ -137,6 +137,7 @@ function loadSessionSecret(): string {
     const stableSeed = [
       process.env['OA_ENCRYPTION_KEY']?.trim() || '',
       process.env['DISCORD_CLIENT_SECRET']?.trim() || '',
+      process.env['GOOGLE_CLIENT_SECRET']?.trim() || '',
       process.env['OA_ADMIN_PASSWORD']?.trim() || '',
       process.env['GEMINI_API_KEY']?.trim() || '',
       process.env['OPENAI_API_KEY']?.trim() || '',

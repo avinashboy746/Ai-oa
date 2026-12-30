@@ -485,10 +485,13 @@ app.post('/api/auth/logout', (req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
-// ---------- Social Auth: Provider Status, Firebase Google Login & Discord OAuth 2.0 ----------
+// ---------- Social Auth: Provider Status, Direct Google OAuth 2.0, Firebase Google Fallback & Discord OAuth 2.0 ----------
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/api/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
 const DISCORD_USER_URL = 'https://discord.com/api/users/@me';
+const GOOGLE_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const GOOGLE_USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 
 function getDiscordStateCookieOptions(req: Request) {
   const secure = isSecureRequest(req);
@@ -501,16 +504,187 @@ function getDiscordStateCookieOptions(req: Request) {
   };
 }
 
+function isDirectGoogleOAuthConfigured(): boolean {
+  return Boolean(
+    process.env['GOOGLE_CLIENT_ID']?.trim() && process.env['GOOGLE_CLIENT_SECRET']?.trim(),
+  );
+}
+
 app.get('/api/auth/providers', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   const discordConfigured = Boolean(
     process.env['DISCORD_CLIENT_ID']?.trim() && process.env['DISCORD_CLIENT_SECRET']?.trim(),
   );
+  const googleOAuthConfigured = isDirectGoogleOAuthConfigured();
   res.json({
-    google: isFirebaseAuthConfigured(),
+    google: googleOAuthConfigured || isFirebaseAuthConfigured(),
+    googleOAuth: googleOAuthConfigured,
+    googleRedirectUri: getRedirectUri('/auth/google/callback'),
     discord: discordConfigured,
     discordRedirectUri: getRedirectUri('/auth/callback'),
   });
+});
+
+app.get('/api/auth/google/url', authLimiter, (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const clientId = process.env['GOOGLE_CLIENT_ID']?.trim();
+  const clientSecret = process.env['GOOGLE_CLIENT_SECRET']?.trim();
+  if (!clientId || !clientSecret) {
+    res.status(500).json({
+      error:
+        'Direct Google login is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel Environment Variables.',
+    });
+    return;
+  }
+
+  const flow = req.query['flow'] === 'redirect' ? 'redirect' : 'popup';
+  const { state, nonce } = createOAuthState({ flow });
+  res.cookie(STATE_COOKIE_NAME, nonce, {
+    ...getDiscordStateCookieOptions(req),
+    maxAge: 10 * 60 * 1000,
+  });
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: getRedirectUri('/auth/google/callback'),
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    prompt: 'select_account',
+  });
+  res.json({ url: `${GOOGLE_AUTHORIZE_URL}?${params.toString()}`, flow });
+});
+
+app.get(['/auth/google/callback', '/auth/google/callback/'], async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+  const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
+  const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+  const stateNonce = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
+
+  res.clearCookie(STATE_COOKIE_NAME, getDiscordStateCookieOptions(req));
+
+  const stateCheck = consumeOAuthState(state, stateNonce);
+  if (error || !code || !stateCheck.ok) {
+    if (!stateCheck.ok) {
+      console.warn('[OA AI] Google OAuth state validation failed:', {
+        hasState: Boolean(state),
+        hasCode: Boolean(code),
+        hasStateCookie: Boolean(stateNonce),
+        hasError: Boolean(error),
+      });
+    }
+    const reason =
+      error === 'access_denied'
+        ? 'Google login was cancelled.'
+        : error ||
+          'Invalid or expired Google login session. Please open the site directly in your browser and try again.';
+    res.status(400).type('html').send(renderOAuthCallbackHtml(false, reason));
+    return;
+  }
+
+  const isRedirectFlow = stateCheck.flow === 'redirect';
+  const sendSuccess = (sessionToken: string) => {
+    if (isRedirectFlow) {
+      res.redirect(302, '/chat');
+      return;
+    }
+    res
+      .type('html')
+      .send(
+        renderOAuthCallbackHtml(true, undefined, sessionToken, {
+          successPath: '/chat',
+          errorPath: '/login',
+        }),
+      );
+  };
+  const sendFailure = (statusCode: number, message: string) => {
+    const safeMsg = message.slice(0, 220);
+    if (isRedirectFlow) {
+      res.redirect(302, `/login?auth_error=${encodeURIComponent(safeMsg)}`);
+      return;
+    }
+    res
+      .status(statusCode)
+      .type('html')
+      .send(
+        renderOAuthCallbackHtml(false, safeMsg, undefined, {
+          successPath: '/chat',
+          errorPath: '/login',
+        }),
+      );
+  };
+
+  const clientId = process.env['GOOGLE_CLIENT_ID']?.trim() || '';
+  const clientSecret = process.env['GOOGLE_CLIENT_SECRET']?.trim() || '';
+  if (!clientId || !clientSecret) {
+    sendFailure(500, 'Google OAuth credentials are missing on the server.');
+    return;
+  }
+
+  try {
+    const tokenResp = await fetch(GOOGLE_TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        redirect_uri: getRedirectUri('/auth/google/callback'),
+      }),
+    });
+
+    const tokenData = (await tokenResp.json()) as {
+      access_token?: string;
+      error?: string;
+      error_description?: string;
+    };
+    if (!tokenResp.ok || !tokenData.access_token) {
+      throw new Error(tokenData.error_description || tokenData.error || 'Google token exchange failed');
+    }
+
+    const userResp = await fetch(GOOGLE_USERINFO_URL, {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    const googleUser = (await userResp.json()) as {
+      sub?: string;
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+      picture?: string;
+    };
+    if (!userResp.ok || !googleUser.sub || !googleUser.email) {
+      throw new Error('Could not read Google account profile.');
+    }
+    if (googleUser.email_verified !== true) {
+      sendFailure(403, 'Your Google account email must be verified to sign in.');
+      return;
+    }
+
+    const result = findOrCreateOAuthUser({
+      provider: 'google',
+      providerId: googleUser.sub,
+      email: googleUser.email,
+      emailVerified: true,
+      displayName: googleUser.name || googleUser.email.split('@')[0] || 'Google User',
+      avatarUrl: typeof googleUser.picture === 'string' ? googleUser.picture : undefined,
+    });
+    if ('error' in result) {
+      sendFailure(result.status, result.error);
+      return;
+    }
+
+    const sessionToken = createSession(result.user.uid);
+    setSessionCookie(req, res, sessionToken);
+    sendSuccess(sessionToken);
+  } catch (err) {
+    console.error('[OA AI] Google OAuth callback error:', err);
+    sendFailure(500, 'Google sign-in failed. Please verify your redirect URI and try again.');
+  }
 });
 
 app.post('/api/auth/firebase', authLimiter, async (req: Request, res: Response) => {

@@ -9,6 +9,7 @@ import {
 import { ApiError, apiFetch, getAuthToken, setAuthToken } from '../lib/api.ts';
 import {
   consumeGoogleRedirectResult,
+  getCurrentFirebaseIdToken,
   signInWithGooglePopup,
   signOutFirebaseQuietly,
 } from '../lib/firebase.ts';
@@ -35,6 +36,8 @@ export function getTodayDateKey(): string {
 interface AuthContextValue {
   profile: UserProfile | null;
   authReady: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
   isAdmin: boolean;
   plans: SubscriptionPlan[];
   modelConfigs: ModelConfig[];
@@ -67,6 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { setTheme } = useTheme();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const clearAuthError = useCallback(() => setAuthError(null), []);
   const [isAdmin, setIsAdmin] = useState(false);
   const [plans, setPlans] = useState<SubscriptionPlan[]>(DEFAULT_PLANS);
   const [modelConfigs, setModelConfigs] = useState<ModelConfig[]>(DEFAULT_MODEL_CONFIGS);
@@ -150,7 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const boot = async () => {
       const redirectResult = await consumeGoogleRedirectResult();
-      if (redirectResult?.idToken) {
+      if (redirectResult && 'idToken' in redirectResult) {
         try {
           const data = await apiFetch<{ token?: string; user: UserProfile }>(
             '/api/auth/firebase',
@@ -161,14 +166,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           );
           if (data.token) setAuthToken(data.token);
           if (data.user) applyUser(data.user);
+          setAuthError(null);
           await refreshCatalog();
           setAuthReady(true);
           return;
-        } catch {
-          // Fall through to normal session check
+        } catch (err) {
+          setAuthError(
+            err instanceof Error
+              ? err.message
+              : 'Google sign-in could not be verified. Please try again.',
+          );
+        }
+      } else if (redirectResult && 'error' in redirectResult) {
+        if (redirectResult.code === 'auth/unauthorized-domain') {
+          const host = window.location.hostname;
+          setAuthError(
+            `Google sign-in is blocked for "${host}". Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`,
+          );
+        } else if (
+          redirectResult.code !== 'auth/popup-closed-by-user' &&
+          redirectResult.code !== 'auth/cancelled-popup-request'
+        ) {
+          setAuthError(redirectResult.error);
         }
       }
-      await Promise.all([refreshCatalog(), refreshProfile()]);
+
+      const [, existingUser] = await Promise.all([refreshCatalog(), refreshProfile()]);
+      // If server cookie is missing/expired after a cold restart, silently restore
+      // the OA AI session using the user's verified Firebase Auth session.
+      if (!existingUser) {
+        const firebaseToken = await getCurrentFirebaseIdToken();
+        if (firebaseToken) {
+          try {
+            const data = await apiFetch<{ token?: string; user: UserProfile }>(
+              '/api/auth/firebase',
+              {
+                method: 'POST',
+                body: JSON.stringify({ idToken: firebaseToken }),
+              },
+            );
+            if (data.token) setAuthToken(data.token);
+            if (data.user) applyUser(data.user);
+            setAuthError(null);
+          } catch {
+            // Leave signed out if server rejects the token
+          }
+        }
+      }
       setAuthReady(true);
     };
     void boot();
@@ -326,6 +370,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         profile,
         authReady,
+        authError,
+        clearAuthError,
         isAdmin,
         plans,
         modelConfigs,

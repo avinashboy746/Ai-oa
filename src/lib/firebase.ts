@@ -20,7 +20,10 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db =
+  firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(app);
 export const auth = getAuth(app);
 
 export enum OperationType {
@@ -137,13 +140,33 @@ export async function signInWithGoogleRedirect(): Promise<void> {
   await signInWithRedirect(auth, provider);
 }
 
-export async function consumeGoogleRedirectResult(): Promise<{ idToken: string; user: User } | null> {
+export type RedirectAuthOutcome =
+  | { idToken: string; user: User }
+  | { error: string; code?: string }
+  | null;
+
+export async function consumeGoogleRedirectResult(): Promise<RedirectAuthOutcome> {
   try {
     const cred = await getRedirectResult(auth);
     if (!cred?.user) return null;
     const idToken = await cred.user.getIdToken();
     void syncGoogleIdentityDoc(cred.user).catch(() => undefined);
     return { idToken, user: cred.user };
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    const message = err instanceof Error ? err.message : 'Google sign-in failed.';
+    return { error: message, code };
+  }
+}
+
+export async function getCurrentFirebaseIdToken(): Promise<string | null> {
+  try {
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) return null;
+    return await user.getIdToken();
   } catch {
     return null;
   }

@@ -74,7 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { setTheme } = useTheme();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const profileRef = useRef<UserProfile | null>(null);
-  const exchangingFirebaseRef = useRef(false);
+  const exchangePromiseRef = useRef<Promise<UserProfile | null> | null>(null);
   const signingOutRef = useRef(false);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -162,36 +162,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const exchangeFirebaseToken = useCallback(
     async (idToken: string, surfaceErrors = false): Promise<UserProfile | null> => {
-      if (exchangingFirebaseRef.current || signingOutRef.current) return null;
-      exchangingFirebaseRef.current = true;
-      try {
-        const data = await apiFetch<{ token?: string; user: UserProfile }>(
-          '/api/auth/firebase',
-          {
-            method: 'POST',
-            body: JSON.stringify({ idToken }),
-          },
-        );
-        if (data.token) setAuthToken(data.token);
-        if (data.user) {
-          applyUser(data.user);
-          clearGoogleRedirectPending();
-          setAuthError(null);
-          return data.user;
-        }
-        return null;
-      } catch (err) {
-        if (surfaceErrors) {
-          setAuthError(
-            err instanceof Error
-              ? err.message
-              : 'Google sign-in could not be verified. Please try again.',
-          );
-        }
-        return null;
-      } finally {
-        exchangingFirebaseRef.current = false;
+      if (signingOutRef.current) return null;
+      if (exchangePromiseRef.current) {
+        return exchangePromiseRef.current;
       }
+
+      const promise = (async (): Promise<UserProfile | null> => {
+        try {
+          const data = await apiFetch<{ token?: string; user: UserProfile }>(
+            '/api/auth/firebase',
+            {
+              method: 'POST',
+              body: JSON.stringify({ idToken }),
+            },
+          );
+          if (data.token) setAuthToken(data.token);
+          if (data.user) {
+            applyUser(data.user);
+            clearGoogleRedirectPending();
+            setAuthError(null);
+            return data.user;
+          }
+          return null;
+        } catch (err) {
+          if (surfaceErrors) {
+            setAuthError(
+              err instanceof Error
+                ? err.message
+                : 'Google sign-in could not be verified. Please try again.',
+            );
+          }
+          return null;
+        } finally {
+          exchangePromiseRef.current = null;
+        }
+      })();
+
+      exchangePromiseRef.current = promise;
+      return promise;
     },
     [applyUser],
   );
@@ -252,7 +260,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Also catch delayed Firebase Auth hydration (e.g. after returning from Gmail Yes/No 2FA prompt)
     const unsubscribe = subscribeFirebaseAuthUser((fbUser) => {
       if (!active || !fbUser || !fbUser.emailVerified) return;
-      if (profileRef.current || signingOutRef.current || exchangingFirebaseRef.current) return;
+      if (profileRef.current || signingOutRef.current || exchangePromiseRef.current) return;
       void fbUser
         .getIdToken()
         .then((idToken) => exchangeFirebaseToken(idToken, true))
@@ -293,6 +301,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithPassword = useCallback(
     async (identifier: string, password: string) => {
+      setAuthError(null);
       const data = await apiFetch<{ token?: string; user: UserProfile }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ identifier: identifier.trim(), password }),
@@ -306,6 +315,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const registerAccount = useCallback(
     async (username: string, email: string, password: string) => {
+      setAuthError(null);
       const data = await apiFetch<{ token?: string; user: UserProfile }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({
@@ -339,16 +349,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signInWithGoogle = useCallback(async (): Promise<UserProfile> => {
+    setAuthError(null);
     const { idToken } = await signInWithGooglePopup();
-    const data = await apiFetch<{ token?: string; user: UserProfile }>('/api/auth/firebase', {
-      method: 'POST',
-      body: JSON.stringify({ idToken }),
-    });
-    setAuthToken(data.token || null);
-    applyUser(data.user);
+    const user = await exchangeFirebaseToken(idToken, true);
+    if (!user) {
+      throw new Error('Google sign-in could not be verified. Please try again.');
+    }
     await refreshCatalog();
-    return data.user;
-  }, [applyUser, refreshCatalog]);
+    return user;
+  }, [exchangeFirebaseToken, refreshCatalog]);
 
   const logout = useCallback(async () => {
     signingOutRef.current = true;

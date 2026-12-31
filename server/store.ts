@@ -1051,6 +1051,9 @@ export function registerAccount(input: {
   password: string;
 }): { token: string; user: UserProfile } | { error: string; status: number } {
   const db = getDb();
+  if (!db.settings.allowSignups) {
+    return { error: 'New account registrations are currently paused.', status: 403 };
+  }
   const cleanEmail = input.email.trim().toLowerCase();
   const cleanUsername = sanitizeUsername(input.username.trim());
   const displayName = input.username.trim().slice(0, 80) || cleanUsername;
@@ -1082,7 +1085,8 @@ export function registerAccount(input: {
 
   const uid = newId();
   const now = new Date().toISOString();
-  const isAdmin = cleanEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  // Password registrations never self-grant admin or premium privileges;
+  // admin access requires verified Google OAuth or server-side OA_ADMIN_PASSWORD.
   const stored: StoredUser = {
     uid,
     email: cleanEmail,
@@ -1091,13 +1095,14 @@ export function registerAccount(input: {
     bio: '',
     avatarUrl: '',
     initials: makeInitials(displayName),
-    plan: isAdmin ? 'premium' : db.settings.defaultPlan || 'free',
-    role: isAdmin ? 'admin' : 'user',
+    plan: db.settings.defaultPlan || 'free',
+    role: 'user',
     status: 'active',
     theme: 'dark',
     totalMessages: 0,
     dailyMessagesUsed: 0,
     dailyResetDate: getTodayDateKey(),
+    authProvider: 'password',
     createdAt: now,
     updatedAt: now,
     passwordHash: hashPassword(input.password),
@@ -1171,7 +1176,7 @@ export function loginAccount(
   );
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return {
-      error: 'Incorrect username/email or password. If you are new, click Create Account first.',
+      error: 'Incorrect username/email or password. Need an account? Switch to Create Account.',
       status: 401,
     };
   }
@@ -1182,6 +1187,9 @@ export function loginAccount(
   // Seamlessly upgrade legacy scrypt hashes to PBKDF2-SHA256 on successful sign-in
   if (!user.passwordHash.startsWith('pbkdf2$')) {
     user.passwordHash = hashPassword(password);
+  }
+  if (!user.authProvider) {
+    user.authProvider = 'password';
   }
   resetDailyIfNeeded(user);
   user.updatedAt = new Date().toISOString();

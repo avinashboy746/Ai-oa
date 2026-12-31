@@ -10,6 +10,7 @@ export interface PendingOAuthState {
   expiresAt: number;
   linkUid?: string;
   flow?: OAuthFlowMode;
+  redirectUri?: string;
 }
 
 interface SignedOAuthStatePayload {
@@ -18,6 +19,7 @@ interface SignedOAuthStatePayload {
   exp: number;
   linkUid?: string;
   flow?: OAuthFlowMode;
+  redirectUri?: string;
 }
 
 const globalStore = globalThis as typeof globalThis & {
@@ -76,7 +78,26 @@ export function getExpectedOrigin(): string {
   }
 }
 
-export function getRedirectUri(callbackPath = '/auth/callback'): string {
+export function getRedirectUri(callbackPath = '/auth/callback', requestHost?: string): string {
+  const fromEnv = process.env['APP_URL']?.trim();
+  if (fromEnv && fromEnv !== 'MY_APP_URL') {
+    return `${getAppUrl()}${callbackPath}`;
+  }
+  // On Vercel when APP_URL is not explicitly pinned, allow matching the active HTTPS host
+  // (e.g. production custom domain or preview deployment) so state cookie and callback stay same-origin.
+  if (process.env['VERCEL'] && requestHost) {
+    const cleanHost = requestHost.split(',')[0].trim().toLowerCase();
+    const prodHost = (process.env['VERCEL_PROJECT_PRODUCTION_URL'] || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+    const vercelHost = (process.env['VERCEL_URL'] || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+    if (
+      cleanHost &&
+      !cleanHost.includes('localhost') &&
+      /^[a-z0-9.-]+(:\d+)?$/.test(cleanHost) &&
+      (cleanHost === prodHost || cleanHost === vercelHost || cleanHost.endsWith('.vercel.app'))
+    ) {
+      return `https://${cleanHost}${callbackPath}`;
+    }
+  }
   return `${getAppUrl()}${callbackPath}`;
 }
 
@@ -107,9 +128,9 @@ function pruneUsed(now: number): void {
 }
 
 export function createOAuthState(
-  options: { linkUid?: string; flow?: OAuthFlowMode } = {},
+  options: { linkUid?: string; flow?: OAuthFlowMode; redirectUri?: string } = {},
 ): { state: string; nonce: string } {
-  const { linkUid, flow = 'popup' } = options;
+  const { linkUid, flow = 'popup', redirectUri } = options;
   const now = Date.now();
   pruneExpired(pendingStates, now);
   pruneUsed(now);
@@ -123,6 +144,7 @@ export function createOAuthState(
     nonceHash,
     expiresAt: exp,
     flow,
+    ...(redirectUri ? { redirectUri } : {}),
     ...(linkUid ? { linkUid } : {}),
   });
 
@@ -133,6 +155,7 @@ export function createOAuthState(
     nonceHash,
     exp,
     flow,
+    ...(redirectUri ? { redirectUri } : {}),
     ...(linkUid ? { linkUid } : {}),
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -147,7 +170,7 @@ export function createOAuthState(
 export function consumeOAuthState(
   incomingState: string | undefined,
   cookieNonce: string | undefined,
-): { ok: true; linkUid?: string; flow: OAuthFlowMode } | { ok: false } {
+): { ok: true; linkUid?: string; flow: OAuthFlowMode; redirectUri?: string } | { ok: false } {
   if (!incomingState || !cookieNonce) return { ok: false };
   const now = Date.now();
   pruneUsed(now);
@@ -188,7 +211,16 @@ export function consumeOAuthState(
       expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
     if (!match) return { ok: false };
     const flow: OAuthFlowMode = parsed.flow === 'redirect' ? 'redirect' : 'popup';
-    return { ok: true, linkUid: parsed.linkUid, flow };
+    const safeRedirectUri =
+      typeof parsed.redirectUri === 'string' && /^https?:\/\//i.test(parsed.redirectUri)
+        ? parsed.redirectUri
+        : undefined;
+    return {
+      ok: true,
+      linkUid: parsed.linkUid,
+      flow,
+      ...(safeRedirectUri ? { redirectUri: safeRedirectUri } : {}),
+    };
   }
 
   return { ok: false };
@@ -218,7 +250,7 @@ export function renderOAuthCallbackHtml(
   return `<!doctype html>
 <html>
   <head><meta charset="utf-8" /><title>OA AI Sign-In</title></head>
-  <body style="font-family:system-ui,-apple-system,sans-serif;background:#0d0e12;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
+  <body style="font-family:system-ui,-apple-system,sans-serif;background:#060911;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
     <script>
       (function () {
         var msg = ${safeJson};
@@ -238,7 +270,8 @@ export function renderOAuthCallbackHtml(
         }
       })();
     </script>
-    <p style="font-size:14px;color:#a5a6af;">${statusText}</p>
+    <p style="font-size:14px;color:#8ea5c2;">${statusText}</p>
+    <p style="font-size:12px;margin-top:12px;"><a href="${fallbackTarget.replace(/"/g, '&quot;')}" style="color:#38bdf8;">Continue</a></p>
   </body>
 </html>`;
 }

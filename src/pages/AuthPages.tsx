@@ -47,6 +47,18 @@ function OAuthCard({ title, subtitle }: { title: string; subtitle: string }) {
     }
   }, [authReady, profile, navigate]);
 
+  if (!authReady || profile) {
+    return (
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-[#f0f6fc] dark:bg-[#060911] text-[#0c1a2e] dark:text-white transition-colors">
+        <div
+          className="h-9 w-9 animate-spin rounded-full border-2 border-sky-500/25 border-t-sky-500"
+          role="status"
+          aria-label="Checking session"
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="relative min-h-[100dvh] flex flex-col items-center justify-center overflow-hidden px-5 py-12 bg-[#f0f6fc] dark:bg-[#060911] text-[#0c1a2e] dark:text-white transition-colors">
       {/* Subtle top-center ambient blue glow */}

@@ -1,5 +1,5 @@
-import { Loader2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { apiFetch, setAuthToken } from '../lib/api.ts';
 import { signInWithGoogleRedirect } from '../lib/firebase.ts';
@@ -53,10 +53,25 @@ export function DiscordIcon({ className = 'h-[18px] w-[18px] shrink-0' }: { clas
 }
 
 export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthButtonsProps) {
-  const { signInWithGoogle, refreshProfile, refreshCatalog, authError, clearAuthError } = useAuth();
-  const [activeProvider, setActiveProvider] = useState<'google' | 'discord' | null>(null);
+  const {
+    signInWithGoogle,
+    signInWithPassword,
+    registerAccount,
+    refreshProfile,
+    refreshCatalog,
+    authError,
+    clearAuthError,
+  } = useAuth();
+  const [activeProvider, setActiveProvider] = useState<'google' | 'discord' | 'oa' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState<boolean | null>(null);
+  const [showOALogin, setShowOALogin] = useState(false);
+  const [oaMode, setOaMode] = useState<'login' | 'register'>('login');
+  const [identifier, setIdentifier] = useState('');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<number | null>(null);
 
@@ -91,9 +106,9 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      const authError = params.get('auth_error');
-      if (authError) {
-        setError(authError.slice(0, 220));
+      const urlAuthError = params.get('auth_error');
+      if (urlAuthError) {
+        setError(urlAuthError.slice(0, 220));
         params.delete('auth_error');
         const query = params.toString();
         const nextUrl = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
@@ -150,7 +165,7 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
     };
   }, [onSuccess, refreshCatalog, refreshProfile]);
 
-  const startDirectOAuth = async (provider: 'google' | 'discord') => {
+  const startDirectOAuth = async (provider: 'google' | 'discord'): Promise<boolean> => {
     const usePopup = isRunningInIframe();
     const flow = usePopup ? 'popup' : 'redirect';
     const endpoint =
@@ -163,14 +178,14 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
 
     if (!usePopup) {
       window.location.assign(data.url);
-      return;
+      return true;
     }
 
     const popup = window.open(data.url, `oa_${provider}_oauth`, 'width=560,height=720');
     if (!popup) {
       setActiveProvider(null);
       setError(`Please allow popups for this site to sign in with ${label}.`);
-      return;
+      return false;
     }
 
     popupRef.current = popup;
@@ -191,12 +206,14 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
         }
       })();
     }, 500);
+    return true;
   };
 
   const handleGoogleSignIn = async () => {
     if (activeProvider || disabled) return;
     setError(null);
     setActiveProvider('google');
+    let keepingLoader = false;
     try {
       let useDirectOAuth = googleOAuthEnabled;
       if (useDirectOAuth === null) {
@@ -210,7 +227,7 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
       }
 
       if (useDirectOAuth) {
-        await startDirectOAuth('google');
+        keepingLoader = await startDirectOAuth('google');
         return;
       }
 
@@ -225,9 +242,11 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
         code === 'auth/operation-not-supported-in-this-environment'
       ) {
         try {
+          keepingLoader = true;
           await signInWithGoogleRedirect();
           return;
         } catch {
+          keepingLoader = false;
           setError('Please allow popups for this site to sign in with Google.');
         }
       } else if (code === 'auth/unauthorized-domain') {
@@ -241,7 +260,9 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
         );
       }
     } finally {
-      setActiveProvider(null);
+      if (!keepingLoader) {
+        setActiveProvider(null);
+      }
     }
   };
 
@@ -259,7 +280,252 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
     }
   };
 
+  const handleOASubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (activeProvider || disabled) return;
+    setError(null);
+
+    if (oaMode === 'login') {
+      const cleanId = identifier.trim();
+      if (!cleanId) {
+        setError('Please enter your username or email.');
+        return;
+      }
+      if (password.length < 6) {
+        setError('Password must be at least 6 characters.');
+        return;
+      }
+      setActiveProvider('oa');
+      try {
+        await signInWithPassword(cleanId, password);
+        onSuccess();
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Invalid username, email, or password.',
+        );
+      } finally {
+        setActiveProvider(null);
+      }
+      return;
+    }
+
+    const cleanUser = username.trim();
+    const cleanEmail = email.trim();
+    if (cleanUser.length < 2) {
+      setError('Username must be at least 2 characters.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    setActiveProvider('oa');
+    try {
+      await registerAccount(cleanUser, cleanEmail, password);
+      onSuccess();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not create your OA account. Please try again.',
+      );
+    } finally {
+      setActiveProvider(null);
+    }
+  };
+
   const isBusy = disabled || activeProvider !== null;
+
+  if (showOALogin) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => {
+              setError(null);
+              setShowOALogin(false);
+            }}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#8ea0bd] hover:text-[#0c1a2e] dark:hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back</span>
+          </button>
+
+          <div className="inline-flex items-center gap-2">
+            <img
+              src="/assets/v1-model-logo.png"
+              alt="V1"
+              className="h-5 w-5 rounded-md object-contain shrink-0"
+            />
+            <span className="text-sm font-semibold text-[#0c1a2e] dark:text-white">OA Login</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-100/80 dark:bg-white/[0.03] p-1">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => {
+              setError(null);
+              setOaMode('login');
+            }}
+            className={`rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+              oaMode === 'login'
+                ? 'bg-white dark:bg-sky-500/20 text-[#0c1a2e] dark:text-sky-300 shadow-sm'
+                : 'text-slate-500 dark:text-[#7e8ba1] hover:text-[#0c1a2e] dark:hover:text-white'
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => {
+              setError(null);
+              setOaMode('register');
+            }}
+            className={`rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+              oaMode === 'register'
+                ? 'bg-white dark:bg-sky-500/20 text-[#0c1a2e] dark:text-sky-300 shadow-sm'
+                : 'text-slate-500 dark:text-[#7e8ba1] hover:text-[#0c1a2e] dark:hover:text-white'
+            }`}
+          >
+            Create Account
+          </button>
+        </div>
+
+        <form onSubmit={(e) => void handleOASubmit(e)} className="space-y-3" noValidate>
+          {oaMode === 'login' ? (
+            <div>
+              <label
+                htmlFor="oa-login-identifier"
+                className="block text-xs font-medium text-slate-600 dark:text-[#96a6c0] mb-1.5"
+              >
+                Username or Email
+              </label>
+              <input
+                id="oa-login-identifier"
+                type="text"
+                autoComplete="username"
+                disabled={isBusy}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="you@example.com or username"
+                className="w-full rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-white/[0.03] px-3.5 py-2.5 text-sm text-[#0c1a2e] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#5c687d] focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all disabled:opacity-60"
+              />
+            </div>
+          ) : (
+            <>
+              <div>
+                <label
+                  htmlFor="oa-register-username"
+                  className="block text-xs font-medium text-slate-600 dark:text-[#96a6c0] mb-1.5"
+                >
+                  Username
+                </label>
+                <input
+                  id="oa-register-username"
+                  type="text"
+                  autoComplete="username"
+                  disabled={isBusy}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Choose a username"
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-white/[0.03] px-3.5 py-2.5 text-sm text-[#0c1a2e] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#5c687d] focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all disabled:opacity-60"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="oa-register-email"
+                  className="block text-xs font-medium text-slate-600 dark:text-[#96a6c0] mb-1.5"
+                >
+                  Email
+                </label>
+                <input
+                  id="oa-register-email"
+                  type="email"
+                  autoComplete="email"
+                  disabled={isBusy}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-white/[0.03] px-3.5 py-2.5 text-sm text-[#0c1a2e] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#5c687d] focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all disabled:opacity-60"
+                />
+              </div>
+            </>
+          )}
+
+          <div>
+            <label
+              htmlFor="oa-login-password"
+              className="block text-xs font-medium text-slate-600 dark:text-[#96a6c0] mb-1.5"
+            >
+              Password
+            </label>
+            <div className="relative">
+              <input
+                id="oa-login-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={oaMode === 'login' ? 'current-password' : 'new-password'}
+                disabled={isBusy}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter password (min 6 chars)"
+                className="w-full rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-white/[0.03] pl-3.5 pr-10 py-2.5 text-sm text-[#0c1a2e] dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#5c687d] focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all disabled:opacity-60"
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isBusy}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 py-3 px-4 text-[15px] font-semibold text-white shadow-lg shadow-sky-600/25 disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
+          >
+            {activeProvider === 'oa' ? (
+              <Loader2 className="h-[18px] w-[18px] animate-spin" />
+            ) : (
+              <img
+                src="/assets/v1-model-logo.png"
+                alt="V1"
+                className="h-5 w-5 rounded-md object-contain shrink-0"
+              />
+            )}
+            <span>
+              {activeProvider === 'oa'
+                ? oaMode === 'login'
+                  ? 'Signing in...'
+                  : 'Creating account...'
+                : oaMode === 'login'
+                  ? 'Sign in with OA'
+                  : 'Create OA Account'}
+            </span>
+          </button>
+        </form>
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-xl bg-red-500/10 border border-red-500/30 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+          >
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -290,6 +556,23 @@ export function SocialAuthButtons({ onSuccess, disabled = false }: SocialAuthBut
             <GoogleIcon />
           )}
           <span>{activeProvider === 'google' ? 'Connecting Google...' : 'Continue with Google'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setShowOALogin(true);
+          }}
+          disabled={isBusy}
+          className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl border border-sky-500/35 bg-sky-500/[0.08] hover:bg-sky-500/[0.15] py-3.5 px-4 text-[15px] font-semibold text-[#0c1a2e] dark:text-sky-100 disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
+        >
+          <img
+            src="/assets/v1-model-logo.png"
+            alt="V1"
+            className="h-5 w-5 rounded-md object-contain shrink-0"
+          />
+          <span>OA Login</span>
         </button>
       </div>
 

@@ -125,12 +125,9 @@ function setSessionCookie(req: Request, res: Response, token: string): void {
 }
 
 function clearSessionCookie(req: Request, res: Response): void {
-  const isVercelSameOrigin = Boolean(process.env['VERCEL']);
   if (isSecureRequest(req)) {
-    const attrs = isVercelSameOrigin
-      ? 'HttpOnly; Secure; SameSite=Lax'
-      : 'HttpOnly; Secure; SameSite=None';
-    res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; ${attrs}`);
+    res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+    res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None`);
   } else {
     res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
   }
@@ -467,19 +464,68 @@ app.delete('/api/reviews/:id', (req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
-// ---------- Password Auth Disabled (Google & Discord OAuth Only) ----------
-app.post('/api/auth/register', authLimiter, (_req: Request, res: Response) => {
-  res.status(410).json({ error: 'Password registration is disabled. Please continue with Google or Discord.' });
+// ---------- OA Login (Username/Email + Password), Registration & Logout ----------
+app.post('/api/auth/register', authLimiter, (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const body = (req.body ?? {}) as { username?: unknown; email?: unknown; password?: unknown };
+  const username = typeof body.username === 'string' ? body.username.trim().slice(0, 64) : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 254) : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!isValidEmail(email)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+  if (username.length < 2) {
+    res.status(400).json({ error: 'Username must be at least 2 characters long.' });
+    return;
+  }
+  if (password.length < 6 || password.length > 128) {
+    res.status(400).json({ error: 'Password must be between 6 and 128 characters.' });
+    return;
+  }
+  const result = registerAccount({ username, email, password });
+  if ('error' in result) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  const sessionToken = createSession(result.user.uid);
+  setSessionCookie(req, res, sessionToken);
+  res.status(201).json({ user: result.user, token: sessionToken });
 });
 
-app.post('/api/auth/login', authLimiter, (_req: Request, res: Response) => {
-  res.status(410).json({ error: 'Password login is disabled. Please continue with Google or Discord.' });
+app.post('/api/auth/login', authLimiter, (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const body = (req.body ?? {}) as { identifier?: unknown; email?: unknown; password?: unknown };
+  const rawIdentifier =
+    typeof body.identifier === 'string'
+      ? body.identifier
+      : typeof body.email === 'string'
+        ? body.email
+        : '';
+  const identifier = rawIdentifier.trim().slice(0, 254);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!identifier || !password || password.length > 128) {
+    res.status(400).json({ error: 'Please enter your username/email and password.' });
+    return;
+  }
+  const result = loginAccount(identifier, password);
+  if ('error' in result) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  const sessionToken = createSession(result.user.uid);
+  setSessionCookie(req, res, sessionToken);
+  res.json({ user: result.user, token: sessionToken });
 });
 
 app.post('/api/auth/logout', (req: Request, res: Response) => {
-  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
-  if (typeof cookieToken === 'string') {
-    revokeSession(cookieToken);
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  for (const token of extractSessionTokens(req)) {
+    revokeSession(token);
+  }
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    revokeSession(authHeader.slice(7).trim());
   }
   clearSessionCookie(req, res);
   res.json({ ok: true });
@@ -510,8 +556,9 @@ function isDirectGoogleOAuthConfigured(): boolean {
   );
 }
 
-app.get('/api/auth/providers', (_req: Request, res: Response) => {
+app.get('/api/auth/providers', (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '');
   const discordConfigured = Boolean(
     process.env['DISCORD_CLIENT_ID']?.trim() && process.env['DISCORD_CLIENT_SECRET']?.trim(),
   );
@@ -519,9 +566,10 @@ app.get('/api/auth/providers', (_req: Request, res: Response) => {
   res.json({
     google: googleOAuthConfigured || isFirebaseAuthConfigured(),
     googleOAuth: googleOAuthConfigured,
-    googleRedirectUri: getRedirectUri('/auth/google/callback'),
+    googleRedirectUri: getRedirectUri('/auth/google/callback', reqHost),
     discord: discordConfigured,
-    discordRedirectUri: getRedirectUri('/auth/callback'),
+    discordRedirectUri: getRedirectUri('/auth/callback', reqHost),
+    passwordAuth: true,
   });
 });
 
@@ -532,13 +580,15 @@ app.get('/api/auth/google/url', authLimiter, (req: Request, res: Response) => {
   if (!clientId || !clientSecret) {
     res.status(500).json({
       error:
-        'Direct Google login is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel Environment Variables.',
+        'Direct Google login is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in environment variables.',
     });
     return;
   }
 
+  const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+  const redirectUri = getRedirectUri('/auth/google/callback', reqHost);
   const flow = req.query['flow'] === 'redirect' ? 'redirect' : 'popup';
-  const { state, nonce } = createOAuthState({ flow });
+  const { state, nonce } = createOAuthState({ flow, redirectUri });
   res.cookie(STATE_COOKIE_NAME, nonce, {
     ...getDiscordStateCookieOptions(req),
     maxAge: 10 * 60 * 1000,
@@ -546,13 +596,15 @@ app.get('/api/auth/google/url', authLimiter, (req: Request, res: Response) => {
 
   const params = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: getRedirectUri('/auth/google/callback'),
+    redirect_uri: redirectUri,
     response_type: 'code',
     scope: 'openid email profile',
+    access_type: 'online',
+    include_granted_scopes: 'true',
     state,
     prompt: 'select_account',
   });
-  res.json({ url: `${GOOGLE_AUTHORIZE_URL}?${params.toString()}`, flow });
+  res.json({ url: `${GOOGLE_AUTHORIZE_URL}?${params.toString()}`, flow, redirectUri });
 });
 
 app.get(['/auth/google/callback', '/auth/google/callback/'], async (req: Request, res: Response) => {
@@ -622,6 +674,9 @@ app.get(['/auth/google/callback', '/auth/google/callback/'], async (req: Request
     return;
   }
 
+  const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+  const redirectUri = stateCheck.redirectUri || getRedirectUri('/auth/google/callback', reqHost);
+
   try {
     const tokenResp = await fetch(GOOGLE_TOKEN_URL, {
       method: 'POST',
@@ -634,7 +689,7 @@ app.get(['/auth/google/callback', '/auth/google/callback/'], async (req: Request
         client_id: clientId,
         client_secret: clientSecret,
         code,
-        redirect_uri: getRedirectUri('/auth/google/callback'),
+        redirect_uri: redirectUri,
       }),
     });
 
@@ -644,7 +699,8 @@ app.get(['/auth/google/callback', '/auth/google/callback/'], async (req: Request
       error_description?: string;
     };
     if (!tokenResp.ok || !tokenData.access_token) {
-      throw new Error(tokenData.error_description || tokenData.error || 'Google token exchange failed');
+      const gErr = `${tokenData.error || ''} ${tokenData.error_description || ''}`.trim();
+      throw new Error(gErr || 'Google token exchange failed');
     }
 
     const userResp = await fetch(GOOGLE_USERINFO_URL, {
@@ -682,8 +738,17 @@ app.get(['/auth/google/callback', '/auth/google/callback/'], async (req: Request
     setSessionCookie(req, res, sessionToken);
     sendSuccess(sessionToken);
   } catch (err) {
-    console.error('[OA AI] Google OAuth callback error:', err);
-    sendFailure(500, 'Google sign-in failed. Please verify your redirect URI and try again.');
+    const rawMsg = err instanceof Error ? err.message : '';
+    console.error('[OA AI] Google OAuth callback error:', rawMsg || err);
+    let userMsg = 'Google sign-in failed. Please try again.';
+    if (/redirect_uri_mismatch/i.test(rawMsg)) {
+      userMsg = `Google redirect URI mismatch. Add ${redirectUri} to Authorized Redirect URIs in Google Cloud Console.`;
+    } else if (/invalid_client/i.test(rawMsg)) {
+      userMsg = 'Google OAuth Client ID or Client Secret is invalid. Verify your server environment variables.';
+    } else if (/invalid_grant/i.test(rawMsg)) {
+      userMsg = 'Google sign-in code expired or was already used. Please tap Continue with Google again.';
+    }
+    sendFailure(500, userMsg);
   }
 });
 
